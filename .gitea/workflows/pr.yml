@@ -279,18 +279,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with: { go-version-file: sdk/go.mod, cache-dependency-path: sdk/go.sum }
-      # php and ruby are NOT in this runner image, and the wire tests below
-      # need them. Installed rather than skipped: each test exists because one
-      # language got the wire wrong while the others got it right, which is
-      # exactly the defect a skipped language hides.
-      - name: php + ruby
-        run: |
-          set -euo pipefail
-          export DEBIAN_FRONTEND=noninteractive
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends php-cli ruby
-          php --version | head -1
-          ruby --version
       - name: gofmt
         working-directory: sdk
         run: |
@@ -307,65 +295,6 @@ jobs:
         run: |
           set -o pipefail
           go test ./... 2>&1 | tee /tmp/sdk-test.log
-      # A loopback server rather than the local store.
-      #
-      # sdk/conformance runs its cases against the in-memory store, and only its
-      # queue cases against a slice, so a defect that is correct locally and wrong
-      # on the wire is invisible to the rest — which is exactly what PHP's missing
-      # status check was. This stands up a loopback HTTP server and asks what
-      # `_call` does with a 404.
-      - name: php — a non-2xx is an error, not a value
-        working-directory: sdk
-        run: php php/status_test.php
-      # \Drift\run serves many calls from one process under DRIFT_RUNTIME: a
-      # handler's echo and diagnostics stay off the response stream, and the
-      # scratch directory and secrets are each call's own, in getenv, $_ENV and
-      # $_SERVER alike.
-      - name: php — run serves many calls from one process
-        working-directory: sdk
-        run: php php/loop_test.php
-      # The same question of Python's transport, which raised an HTTPError with
-      # no body and lost the slice's words.
-      - name: python — a refusal carries the slice's words, and push returns the id
-        working-directory: sdk
-        run: python3 python/status_test.py
-      # Rust's own tests, the queue wire test among them, which stands up a
-      # loopback server that answers the queue routes as a slice does.
-      - uses: dtolnay/rust-toolchain@stable
-      - name: rust — cargo test
-        working-directory: sdk/rust
-        run: cargo test
-      # A slice refuses `"args":null` as invalid JSON, and an explicit null or
-      # nil reached the wire in Node and Ruby. Go's half of this is in its own
-      # tests above; Python, PHP and Rust cannot send null by construction.
-      - name: node — a SQL statement always sends an args array
-        working-directory: sdk
-        run: node node/sql_args_test.js
-      - name: ruby — a SQL statement always sends an args array
-        working-directory: sdk
-        run: ruby ruby/sql_args_test.rb
-      - name: ruby — Drift.run serves many calls from one process
-        working-directory: sdk
-        run: ruby ruby/loop_test.rb
-      # THE START CHECK, IN EACH LANGUAGE'S OWN WORDS. Before a deploy replaces
-      # the function that serves, the slice starts the new version once with
-      # DRIFT_INVOKE=probe1 and stdin closed, and wants one hello line, exit
-      # status 0 and the handler never called. Each of these starts run, run_sse
-      # and run_ws as a process of its own, so an SDK that reads its request first
-      # fails here before the conformance job gets to it. Go's and Rust's are in
-      # `go test` and `cargo test` above.
-      - name: python, a start check is answered before a request is read
-        working-directory: sdk
-        run: python3 python/probe_test.py
-      - name: node, a start check is answered before a request is read
-        working-directory: sdk
-        run: node node/probe_test.js
-      - name: ruby, a start check is answered before a request is read
-        working-directory: sdk
-        run: ruby ruby/probe_test.rb
-      - name: php, a start check is answered before a request is read
-        working-directory: sdk
-        run: php php/probe_test.php
       - name: version consistency
         working-directory: sdk
         # Six languages, ONE version. A manifest left behind is the failure this
@@ -390,9 +319,101 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # THE WIRE TESTS OF PHP, PYTHON, NODE AND RUBY, beside the Go job rather than
+  # after it: they read the SDK's source in each language and share nothing with
+  # Go's build. Rust's are the job after this one, for the same reason.
+  sdk-wire:
+    name: SDK — php, python, node, ruby on the wire
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # php and ruby are NOT in this runner image, and the wire tests below
+      # need them. Installed rather than skipped: each test exists because one
+      # language got the wire wrong while the others got it right, which is
+      # exactly the defect a skipped language hides.
+      - name: php + ruby
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends php-cli ruby
+          php --version | head -1
+          ruby --version
+      # A loopback server rather than the local store.
+      #
+      # sdk/conformance runs its cases against the in-memory store, and only its
+      # queue cases against a slice, so a defect that is correct locally and wrong
+      # on the wire is invisible to the rest — which is exactly what PHP's missing
+      # status check was. This stands up a loopback HTTP server and asks what
+      # `_call` does with a 404.
+      - name: php — a non-2xx is an error, not a value
+        working-directory: sdk
+        run: php php/status_test.php
+      # \Drift\run serves many calls from one process under DRIFT_RUNTIME: a
+      # handler's echo and diagnostics stay off the response stream, and the
+      # scratch directory and secrets are each call's own, in getenv, $_ENV and
+      # $_SERVER alike.
+      - name: php — run serves many calls from one process
+        working-directory: sdk
+        run: php php/loop_test.php
+      # The same question of Python's transport, which raised an HTTPError with
+      # no body and lost the slice's words.
+      - name: python — a refusal carries the slice's words, and push returns the id
+        working-directory: sdk
+        run: python3 python/status_test.py
+      # A slice refuses `"args":null` as invalid JSON, and an explicit null or
+      # nil reached the wire in Node and Ruby. Go's half of this is in its own
+      # tests above; Python, PHP and Rust cannot send null by construction.
+      - name: node — a SQL statement always sends an args array
+        working-directory: sdk
+        run: node node/sql_args_test.js
+      - name: ruby — a SQL statement always sends an args array
+        working-directory: sdk
+        run: ruby ruby/sql_args_test.rb
+      - name: ruby — Drift.run serves many calls from one process
+        working-directory: sdk
+        run: ruby ruby/loop_test.rb
+      # THE START CHECK, IN EACH LANGUAGE'S OWN WORDS. Before a deploy replaces
+      # the function that serves, the slice starts the new version once with
+      # DRIFT_INVOKE=probe1 and stdin closed, and wants one hello line, exit
+      # status 0 and the handler never called. Each of these starts run, run_sse
+      # and run_ws as a process of its own, so an SDK that reads its request first
+      # fails here, beside the conformance jobs. Go's are in the `sdk` job's
+      # `go test`, and Rust's in the `sdk-rust` job's `cargo test`.
+      - name: python, a start check is answered before a request is read
+        working-directory: sdk
+        run: python3 python/probe_test.py
+      - name: node, a start check is answered before a request is read
+        working-directory: sdk
+        run: node node/probe_test.js
+      - name: ruby, a start check is answered before a request is read
+        working-directory: sdk
+        run: ruby ruby/probe_test.rb
+      - name: php, a start check is answered before a request is read
+        working-directory: sdk
+        run: php php/probe_test.php
+
+  # Rust's own tests, the queue wire test and its start check among them: the
+  # queue test stands up a loopback server that answers the queue routes as a
+  # slice does. A job of its own because a cargo build is the longest step of the
+  # SDK's checks and needs nothing the others build.
+  sdk-rust:
+    name: SDK — rust
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: rust — cargo test
+        working-directory: sdk/rust
+        run: cargo test
+
   # THE SAME CASES, ALL SIX LANGUAGES.
   #
-  # The job above is a Go job. It builds Go, vets Go and runs Go's tests, and for
+  # The `sdk` job is a Go job. It builds Go, vets Go and runs Go's tests, and for
   # a long time that was the entire automated opinion the repo held about an SDK —
   # so Node, Python, Ruby, PHP and Rust could each disagree with Go about what a
   # primitive does and CI stayed green. They did: a local Blob.put reported
@@ -499,6 +520,36 @@ jobs:
         run: |
           set -o pipefail
           bash conformance/run.sh --strict 2>&1 | tee /tmp/conformance.log
+      - name: summary
+        if: always()
+        run: |
+          {
+            echo "### SDK conformance"
+            echo '```'
+            cat /tmp/conformance.log 2>/dev/null || echo "(conformance did not run)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # THE SAME HARNESS AGAINST A SLICE, beside the local run rather than after it:
+  # the two share the toolchains and nothing else, so each installs its own.
+  conformance-slice:
+    name: SDK conformance — queue cases against a standalone slice
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: sdk/go.mod, cache-dependency-path: sdk/go.sum }
+      - uses: dtolnay/rust-toolchain@stable
+      # The same toolchains as the local run, for the same reason: --strict makes a
+      # missing one a failure, and apt's own error says why here.
+      - name: ruby + php
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ruby php-cli
 
       # THE QUEUE CASES AGAINST A REAL SLICE. The slice is the authority on the
       # queue wire, and a local store agreeing with itself proves nothing about
@@ -540,14 +591,14 @@ jobs:
             cat /tmp/slice.log
             exit 1
           fi
-          bash conformance/run.sh --strict --slice http://127.0.0.1:8000 2>&1 | tee -a /tmp/conformance.log
+          bash conformance/run.sh --strict --slice http://127.0.0.1:8000 2>&1 | tee /tmp/conformance-slice.log
       - name: summary
         if: always()
         run: |
           {
-            echo "### SDK conformance"
+            echo "### SDK conformance against a slice"
             echo '```'
-            cat /tmp/conformance.log 2>/dev/null || echo "(conformance did not run)"
+            cat /tmp/conformance-slice.log 2>/dev/null || echo "(conformance against a slice did not run)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -568,7 +619,7 @@ jobs:
   # report that it is.
   gate:
     name: all gates
-    needs: [changes, branch-name, cli, sdk, conformance]
+    needs: [changes, branch-name, cli, sdk, sdk-wire, sdk-rust, conformance, conformance-slice]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -579,12 +630,16 @@ jobs:
           R_BRANCH: ${{ needs['branch-name'].result }}
           R_CLI: ${{ needs.cli.result }}
           R_SDK: ${{ needs.sdk.result }}
+          R_SDK_WIRE: ${{ needs['sdk-wire'].result }}
+          R_SDK_RUST: ${{ needs['sdk-rust'].result }}
           R_CONF: ${{ needs.conformance.result }}
+          R_CONF_SLICE: ${{ needs['conformance-slice'].result }}
         run: |
           set -uo pipefail
           failed="" ran="" skipped=""
           for pair in "what-changed:$R_CHANGES" "branch-name:$R_BRANCH" \
-                      "cli:$R_CLI" "sdk:$R_SDK" "conformance:$R_CONF"; do
+                      "cli:$R_CLI" "sdk:$R_SDK" "sdk-wire:$R_SDK_WIRE" "sdk-rust:$R_SDK_RUST" \
+                      "conformance:$R_CONF" "conformance-slice:$R_CONF_SLICE"; do
             name="${pair%%:*}"; result="${pair##*:}"
             case "$result" in
               success) ran="$ran $name" ;;
@@ -606,11 +661,16 @@ jobs:
           # The conformance job is the only automated opinion five of the six
           # languages have, so an sdk/ change that does not run it is a gap
           # shaped exactly like a pass.
-          if [ "$SDK_TOUCHED" = "true" ] && [ "$R_CONF" = "skipped" ]; then
-            echo "::error::sdk/ changed and conformance did NOT run."
-            echo "  'changes' said sdk=true, so the six-language harness was meant to run."
-            echo "  Look at its if: — a job whose needs were skipped is skipped too, silently."
-            exit 1
+          if [ "$SDK_TOUCHED" = "true" ]; then
+            for pair in "sdk:$R_SDK" "sdk-wire:$R_SDK_WIRE" "sdk-rust:$R_SDK_RUST" \
+                        "conformance:$R_CONF" "conformance-slice:$R_CONF_SLICE"; do
+              if [ "${pair##*:}" = "skipped" ]; then
+                echo "::error::sdk/ changed and ${pair%%:*} did NOT run."
+                echo "  'changes' said sdk=true, so every SDK job was meant to run."
+                echo "  Look at its if: — a job whose needs were skipped is skipped too, silently."
+                exit 1
+              fi
+            done
           fi
 
           echo "✅ every gate this change reaches has passed"

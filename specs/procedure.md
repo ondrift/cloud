@@ -34,9 +34,10 @@ root, and `sdk/package.json` and `sdk/composer.json` describe the same code rela
    line, `Breaking: ruby, node`, naming the SDK languages it breaks, lower case, comma separated,
    from `go python node ruby php rust`.
 4. `.gitea/workflows/pr.yml` runs on the pull request. It is path aware: `cli/` changes run the
-   CLI job, `sdk/` changes run the SDK and conformance jobs, anything else runs neither. The job
-   named `all gates` is the one to require: it passes when every job that ran passed, treats a
-   skip as fine, and fails if `sdk/` changed and conformance did not run.
+   CLI job, `sdk/` changes run the SDK's five jobs side by side (`sdk` for Go, `sdk-wire` for
+   PHP, Python, Node and Ruby, `sdk-rust`, `conformance` and `conformance-slice`), anything else
+   runs neither. The job named `all gates` is the one to require: it passes when every job that
+   ran passed, treats a skip as fine, and fails if `sdk/` changed and any of the five did not run.
 5. A person merges. An agent never does.
 6. `.gitea/workflows/release.yml` runs on the merged pull request. It reads the branch prefix,
    works out which of `cli/` and `sdk/` the merge touched, asks `.gitea/scripts/next-version.sh`
