@@ -111,9 +111,6 @@ A site is declared in the Driftfile (`canvas { site "/" { dir = "./site" } }`) a
 | `drift file explain [block]` | Describe a block or attribute of the Driftfile format. |
 | `drift file resolve [--env]` | Print what the file provisions: every booking, size and limit. |
 | `drift file fmt [--write]` | Lay the file out canonically, keeping its comments. |
-| `drift file run [env]` | Build and run the whole project locally in Docker — no account, no cloud. |
-| `drift file test [env]` | Run the project locally and run its `test` commands against it, always tearing the instance down afterward. |
-| `drift file stop [env]` / `logs [env]` | Stop or tail the local run. |
 | `drift file benchmark` | What each function and worker has cost, measured by the slice, and what it should book. |
 
 ### Doctor

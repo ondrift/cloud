@@ -230,41 +230,6 @@ func TestDeclarationDigest_IncludesWorkers(t *testing.T) {
 	}
 }
 
-// `drift file run` places a Worker like any native slot: its binary is `app` and
-// its metadata says `method: worker`, which is what the runner's supervisor
-// starts at boot.
-func TestLocalSlotSink_PlacesAWorkerLikeANativeSlot(t *testing.T) {
-	runner := t.TempDir()
-	bin := filepath.Join(t.TempDir(), "app")
-	if err := os.WriteFile(bin, []byte("binary"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := localSlotSink(runner)(FuncArtifact{
-		Name: "sequencer", Method: WorkerMethod, Language: "go", Backend: "default",
-		Env: map[string]string{"BATCH": "50"}, SourcePath: bin,
-	}); err != nil {
-		t.Fatalf("localSlotSink: %v", err)
-	}
-	slot := filepath.Join(runner, slotDirName("default", WorkerMethod, "sequencer"))
-	if info, err := os.Stat(filepath.Join(slot, "app")); err != nil || info.Mode()&0o100 == 0 {
-		t.Fatalf("the Worker's binary is not an executable `app` in its slot: %v", err)
-	}
-	raw, err := os.ReadFile(filepath.Join(slot, "metadata.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var meta map[string]any
-	if err := json.Unmarshal(raw, &meta); err != nil {
-		t.Fatal(err)
-	}
-	if meta["method"] != "worker" || meta["name"] != "sequencer" || meta["protocol"] != "" {
-		t.Errorf("metadata.json = %s, want method worker, name sequencer, no protocol", raw)
-	}
-	if env, _ := meta["env"].(map[string]any); env["BATCH"] != "50" {
-		t.Errorf("the Worker's env did not reach metadata.json: %s", raw)
-	}
-}
-
 // What the operator is sent for a Worker: method `worker`, the Worker's name, Go,
 // no triggers and no protocol, through the same sink a Function uses.
 func TestOperatorSink_SendsAWorkerAsMethodWorker(t *testing.T) {

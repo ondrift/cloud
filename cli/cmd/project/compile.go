@@ -208,7 +208,7 @@ func (c *compiler) compile(f *dfFile) {
 	c.compileBackbone(f)
 	c.compileSites(f.Sites)
 	c.compileEdge(f.Edge)
-	c.compileHooksAndTests(f.Hooks, f.Tests)
+	c.compileHooks(f.Hooks)
 	c.compileEnvironments(f.Environments)
 	c.compileLimits(f)
 }
@@ -1055,7 +1055,7 @@ func (c *compiler) compileEdge(edges []dfEdge) {
 	}
 }
 
-func (c *compiler) compileHooksAndTests(hooks []dfHook, tests []dfTest) {
+func (c *compiler) compileHooks(hooks []dfHook) {
 	h := map[string][]any{}
 	for _, hk := range hooks {
 		if hk.Phase != "pre_deploy" && hk.Phase != "post_deploy" {
@@ -1074,17 +1074,6 @@ func (c *compiler) compileHooksAndTests(hooks []dfHook, tests []dfTest) {
 			hn[k] = v
 		}
 		c.doc["hooks"] = hn
-	}
-	var e2e []any
-	for _, t := range tests {
-		if run, ok := c.ev.str(t.Run, fmt.Sprintf("test %q: run", t.Name)); ok {
-			e2e = append(e2e, run)
-		} else if !present(t.Run) {
-			c.ev.errorf(t.DefRange, "Missing run", "test %q names the command it runs.", t.Name)
-		}
-	}
-	if len(e2e) > 0 {
-		c.doc["tests"] = map[string]any{"e2e": e2e}
 	}
 }
 

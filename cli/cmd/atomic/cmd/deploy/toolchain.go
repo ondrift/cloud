@@ -50,14 +50,11 @@ const defaultTargetPlatform = "linux/arm64"
 // targetPlatform is the docker --platform value every build runs under.
 //
 // In order: DRIFT_TARGET_PLATFORM when set, for air-gapped or experimental use;
-// defaultTargetPlatform for a local run; otherwise the architecture the target
-// slice reports, so a fleet mixing ARM and x86 gets a matching binary for each.
+// otherwise the architecture the target slice reports, so a fleet mixing ARM and
+// x86 gets a matching binary for each.
 func targetPlatform() string {
 	if v := strings.TrimSpace(os.Getenv("DRIFT_TARGET_PLATFORM")); v != "" {
 		return v
-	}
-	if stagingLocally {
-		return defaultTargetPlatform
 	}
 	return remoteTargetPlatform()
 }

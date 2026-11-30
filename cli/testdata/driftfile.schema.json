@@ -81,10 +81,6 @@
     "hooks": {
       "$ref": "#/definitions/hooks",
       "description": "Local shell commands run around an apply (pre_deploy before, post_deploy after). Lifecycle commands, not a CI pipeline."
-    },
-    "tests": {
-      "$ref": "#/definitions/tests",
-      "description": "e2e commands run against a locally-running instance of the project. Not a CI pipeline."
     }
   },
   "definitions": {
@@ -104,21 +100,6 @@
         "post_deploy": {
           "type": "array",
           "description": "Commands run AFTER the slice is live (typically a smoke test). A failure leaves the slice deployed but exits non-zero.",
-          "items": {
-            "type": "string",
-            "description": "A shell command run from the project root."
-          }
-        }
-      }
-    },
-    "tests": {
-      "type": "object",
-      "description": "e2e commands run against a real, locally-running instance of the project. Not a CI engine.",
-      "additionalProperties": false,
-      "properties": {
-        "e2e": {
-          "type": "array",
-          "description": "Commands run AFTER the local instance is up and confirmed healthy. The instance's local URL rides in as DRIFT_TEST_URL. First non-zero exit fails the run; the instance is always torn down afterward.",
           "items": {
             "type": "string",
             "description": "A shell command run from the project root."

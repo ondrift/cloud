@@ -1,13 +1,11 @@
 package project
 
 import (
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
 	"sync"
 	"testing"
 
@@ -130,66 +128,6 @@ func TestCanonicalRoute_EmptyValueIsRefused(t *testing.T) {
 	}
 	if got != "/admin" {
 		t.Errorf("canonical form of /admin/ is /admin, got %q", got)
-	}
-}
-
-// applyCanvas and layoutCanvas are two readers of one fact. They must derive
-// the same slug and route from the same document, or a site that works locally
-// lands somewhere else on the slice.
-func TestCanvasDerivation_ApplyAndLayoutAgree(t *testing.T) {
-	up := stubCanvasAPI(t)
-	root := t.TempDir()
-	public := siteTree(t, root, "public")
-	admin := siteTree(t, root, "admin")
-	docs := siteTree(t, root, "docs")
-
-	m := manifestRooted(Node{"name": "demo", "canvas": map[string]any{"sites": []any{
-		map[string]any{"dir": public, "path": "/"},
-		map[string]any{"dir": admin, "path": "/admin"},
-		map[string]any{"dir": docs, "path": "/docs"},
-	}}}, root)
-
-	if err := applyCanvas(m, io.Discard); err != nil {
-		t.Fatalf("applyCanvas: %v", err)
-	}
-
-	out := filepath.Join(t.TempDir(), "canvas")
-	if err := layoutCanvas(m, out); err != nil {
-		t.Fatalf("layoutCanvas: %v", err)
-	}
-	raw, err := os.ReadFile(filepath.Join(out, "registry.json"))
-	if err != nil {
-		t.Fatalf("reading the registry: %v", err)
-	}
-	var registry []struct {
-		Slug  string `json:"slug"`
-		Route string `json:"route"`
-	}
-	if err := json.Unmarshal(raw, &registry); err != nil {
-		t.Fatalf("decoding the registry: %v", err)
-	}
-
-	laid := map[string]string{}
-	for _, e := range registry {
-		laid[e.Slug] = e.Route
-	}
-	applied := up.snapshot()
-
-	if len(laid) != len(applied) {
-		t.Fatalf("the two readers disagree on how many sites there are: local %v, deployed %v", laid, applied)
-	}
-	slugs := make([]string, 0, len(applied))
-	for s := range applied {
-		slugs = append(slugs, s)
-	}
-	sort.Strings(slugs)
-	for _, s := range slugs {
-		if laid[s] != applied[s] {
-			t.Errorf("slug %q mounts at %q locally and %q on the slice", s, laid[s], applied[s])
-		}
-		if _, err := os.Stat(filepath.Join(out, s, "index.html")); err != nil {
-			t.Errorf("slug %q has no local directory: %v", s, err)
-		}
 	}
 }
 

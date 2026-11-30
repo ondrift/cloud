@@ -555,9 +555,10 @@ jobs:
       # queue wire, and a local store agreeing with itself proves nothing about
       # it: every SDK's pop worked locally and never once on a slice.
       #
-      # The slice comes from the published runner image, the one `drift file
-      # run` starts, rather than from a build: building it here needs the
-      # platform's source and a Rust release build on every PR. The image is
+      # The slice comes from the last runner image published to Docker Hub,
+      # rather than from a build: building it here needs the platform's source
+      # and a Rust release build on every PR, and no workflow publishes the
+      # runner any more, so this checks the SDKs against that slice. The image is
       # FROM scratch with the slice at /app, a static binary, so it is copied
       # out and run IN this job's container. That keeps the slice on
       # 127.0.0.1 beside the drivers: a container the job started would run on

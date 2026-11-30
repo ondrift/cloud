@@ -22,12 +22,9 @@ func TestSliceIdentity_TheSliceBlockIsTheIdentity(t *testing.T) {
 	}
 }
 
-// THE property: `drift file stop` and `logs` find their container through
-// ParseProjectName, which reads names without compiling, and `drift file run`
-// names the container from the compile. The two agree for the default slice
-// and for every environment, or a container `run` started is one `stop` cannot
-// find.
-func TestSliceIdentity_TheCheapReadNamesWhatTheCompileNames(t *testing.T) {
+// Every environment's slice is named by the compile: the default slice, a
+// derived `<slice>-<env>`, production's bare name, and one an environment names.
+func TestSliceIdentity_EachEnvironmentNamesItsSlice(t *testing.T) {
 	withRealSchema(t)
 	path := writeDriftfile(t, identityFile)
 	for env, want := range map[string]string{
@@ -36,43 +33,12 @@ func TestSliceIdentity_TheCheapReadNamesWhatTheCompileNames(t *testing.T) {
 		"prod":    "prorata",
 		"demo":    "prorata-demo-box",
 	} {
-		got, err := ParseProjectName(path, env)
-		if err != nil {
-			t.Errorf("ParseProjectName(%q): %v", env, err)
-			continue
-		}
 		c, err := CompileDriftfileEnv(path, env)
 		if err != nil {
 			t.Fatalf("compile %q: %v", env, err)
 		}
-		if got != want || c.Manifest.Name() != want {
-			t.Errorf("environment %q: the cheap read names %q and the compile %q; want %q", env, got, c.Manifest.Name(), want)
-		}
-	}
-}
-
-// The cheap read needs nothing the compile needs: a variable read from an unset
-// environment variable does not stop it.
-func TestSliceIdentity_TheCheapReadNeedsNoVariable(t *testing.T) {
-	path := writeDriftfile(t, "variable \"k\" { default = env(\"DRIFT_TEST_SURELY_UNSET\") }\nslice \"prorata\" {}\n")
-	if got, err := ParseProjectName(path, ""); err != nil || got != "prorata" {
-		t.Errorf("ParseProjectName = %q, %v; want prorata with no variable set", got, err)
-	}
-}
-
-// What the cheap read cannot answer, it refuses by name: no slice block, an
-// environment the file does not declare, and an environment slice written as
-// an expression only a full parse evaluates.
-func TestSliceIdentity_TheCheapReadRefusesWhatItCannotName(t *testing.T) {
-	for _, tc := range []struct{ body, env, want string }{
-		{"queue \"jobs\" {}\n", "", `add slice "<name>"`},
-		{identityFile, "nope", `there is no environment "nope"`},
-		{"variable \"s\" { default = \"x\" }\nslice \"p\" {}\nenvironment \"e\" { slice = var.s }\n",
-			"e", "write it as a string"},
-	} {
-		_, err := ParseProjectName(writeDriftfile(t, tc.body), tc.env)
-		if err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("env %q: got %v, want a refusal naming %q", tc.env, err, tc.want)
+		if c.Manifest.Name() != want {
+			t.Errorf("environment %q: the compile names %q, want %q", env, c.Manifest.Name(), want)
 		}
 	}
 }
