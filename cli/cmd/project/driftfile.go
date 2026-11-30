@@ -104,7 +104,6 @@ type dfFile struct {
 	Variables    []dfVariable    `hcl:"variable,block"`
 	Environments []dfEnvironment `hcl:"environment,block"`
 	Hooks        []dfHook        `hcl:"hook,block"`
-	Tests        []dfTest        `hcl:"test,block"`
 
 	// Backends, SQL, NoSQL, Blobs, Queues, Caches, Secrets and Sites carry no
 	// hcl tag: gohcl never decodes them directly. Each pillar's own blocks are
@@ -395,12 +394,6 @@ type dfHook struct {
 	PhaseRange hcl.Range      `hcl:"phase,label_range"`
 	Run        hcl.Expression `hcl:"run,optional"`
 	DefRange   hcl.Range      `hcl:",def_range"`
-}
-
-type dfTest struct {
-	Name     string         `hcl:"name,label"`
-	Run      hcl.Expression `hcl:"run,optional"`
-	DefRange hcl.Range      `hcl:",def_range"`
 }
 
 // ─── reading the text ───────────────────────────────────────────────────────

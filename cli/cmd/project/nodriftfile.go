@@ -11,7 +11,7 @@ import (
 //
 // # Why this is a function and not one error string per command
 //
-// `plan`, `apply`, `size`, `benchmark`, `run` and `test` all need the Driftfile,
+// `plan`, `apply`, `size` and `benchmark` all need the Driftfile,
 // and one message keeps them agreeing. In a fresh directory a new account lands
 // here, which makes this string the first wall of the product: it names the
 // command that writes a Driftfile, because somebody who has never seen one

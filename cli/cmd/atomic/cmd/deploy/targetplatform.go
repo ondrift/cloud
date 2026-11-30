@@ -13,8 +13,8 @@ package atomic_cmd
 // on defaultTargetPlatform, which is what every deploy used before the slice said
 // anything, so no slice becomes undeployable by this lookup.
 //
-// A local run (`drift file run`, `drift atomic run`) has no slice and builds for
-// the machine that runs it; it neither asks nor takes an answer.
+// `drift atomic run` has no slice and builds for the machine that runs it; it
+// neither asks nor takes an answer.
 
 import (
 	"context"
@@ -31,9 +31,6 @@ import (
 )
 
 var (
-	// stagingLocally is true while StageBackendsLocally builds for a local run.
-	stagingLocally bool
-
 	targetMu       sync.Mutex
 	targetResolved bool
 	resolvedTarget string

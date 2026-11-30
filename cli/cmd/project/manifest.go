@@ -28,10 +28,6 @@ import (
 	"strings"
 
 	"github.com/ondrift/cloud/cli/common"
-
-	"github.com/hashicorp/hcl/v2"
-	"github.com/hashicorp/hcl/v2/hclsyntax"
-	"github.com/zclconf/go-cty/cty"
 )
 
 // ─── The Driftfile, as the document the platform defines ─────────────
@@ -57,7 +53,7 @@ type Manifest struct {
 }
 
 // sliceSiblings are the root keys that are NOT part of the resource shape.
-var sliceSiblings = []string{"hooks", "tests"}
+var sliceSiblings = []string{"hooks"}
 
 // Doc is the whole document.
 func (m *Manifest) Doc() Node { return m.doc }
@@ -79,9 +75,6 @@ func (m *Manifest) BaseDir() string { return m.baseDir }
 // PreDeploy / PostDeploy are the local shell commands run around a deploy.
 func (m *Manifest) PreDeploy() []string  { return m.doc.Strings("hooks", "pre_deploy") }
 func (m *Manifest) PostDeploy() []string { return m.doc.Strings("hooks", "post_deploy") }
-
-// E2ETests are the commands `drift file test` runs against a local instance.
-func (m *Manifest) E2ETests() []string { return m.doc.Strings("tests", "e2e") }
 
 // ParseErrors are the messages a Driftfile is refused with, in the order they were
 // found. They are one failure, DRIFT-1009: the code's line comes once after the
@@ -232,83 +225,6 @@ func ParseHooks(path string) (pre, post []string, err error) {
 		return nil, nil, diagError(ev.diags)
 	}
 	return pre, post, nil
-}
-
-// ParseTests reads a Driftfile's test commands without compiling the rest, so
-// `drift file test` can say there are none before it builds anything.
-func ParseTests(path string) ([]string, error) {
-	data, err := os.ReadFile(path) // #nosec G304 — the user's own manifest
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", path, err)
-	}
-	file, ev, err := readDriftfile(path, data)
-	if err != nil {
-		return nil, err
-	}
-	var runs []string
-	for _, t := range file.Tests {
-		if run, ok := ev.str(t.Run, fmt.Sprintf("test %q: run", t.Name)); ok {
-			runs = append(runs, run)
-		}
-	}
-	if ev.diags.HasErrors() {
-		return nil, diagError(ev.diags)
-	}
-	return runs, nil
-}
-
-// ParseProjectName reads ONLY the name of the slice a Driftfile is applied to,
-// for its default slice or one environment: no evaluation, no schema, no
-// secrets, so `drift file stop` and `logs` find the container without the
-// project's secrets being set.
-//
-// An environment's slice is the one its block names, when that is written as a
-// plain string, else `<slice>-<env>`, exactly as the compiler names it.
-func ParseProjectName(path, env string) (string, error) {
-	data, err := os.ReadFile(path) // #nosec G304 — CLI reads the user's manifest by design
-	if err != nil {
-		return "", fmt.Errorf("read %s: %w", path, err)
-	}
-	if isYAML(data) {
-		return "", refuseYAML(path)
-	}
-	name := filepath.Base(path)
-	f, diags := hclsyntax.ParseConfig(data, name, hcl.InitialPos)
-	if diags.HasErrors() {
-		return "", diagError(diags)
-	}
-	blocks := f.Body.(*hclsyntax.Body).Blocks
-
-	base := ""
-	for _, b := range blocks {
-		if b.Type == "slice" && len(b.Labels) == 1 {
-			base = b.Labels[0]
-			break
-		}
-	}
-	if base == "" {
-		return "", fmt.Errorf(`%s names no slice: add slice "<name>" {}`, name)
-	}
-	if env == "" {
-		return base, nil
-	}
-
-	for _, b := range blocks {
-		if b.Type != "environment" || len(b.Labels) != 1 || b.Labels[0] != env {
-			continue
-		}
-		attr, ok := b.Body.Attributes["slice"]
-		if !ok {
-			return deriveSliceName(base, env), nil
-		}
-		v, d := attr.Expr.Value(nil)
-		if d.HasErrors() || v.IsNull() || !v.Type().Equals(cty.String) {
-			return "", fmt.Errorf("environment %q names its slice with an expression, which is only read by a full parse; "+
-				"write it as a string", env)
-		}
-		return v.AsString(), nil
-	}
-	return "", fmt.Errorf("there is no environment %q in %s", env, name)
 }
 
 // SchemaAvailable reports whether this machine holds the platform's Driftfile

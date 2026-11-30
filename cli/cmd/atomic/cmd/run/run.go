@@ -100,7 +100,7 @@ func Run(resolve func(dir string) ([]atomic_cmd.FunctionSpec, error)) *cobra.Com
 		Long: "Serve one of the project's functions on localhost, rebuilding it whenever the " +
 			"source changes.\n\nWhich function, and everything about it, comes from the " +
 			"Driftfile. A folder declaring several needs --function to say which one to run. " +
-			"Workers are not served here: `drift file run` runs them beside the functions.",
+			"Workers are not served here: they run on a slice, after `drift apply`.",
 		Example: "  drift atomic run ./atomic\n  drift atomic run ./atomic --function post:users",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
@@ -220,7 +220,7 @@ func selectFunction(specs []atomic_cmd.FunctionSpec, pick, dir string) (atomic_c
 	}
 	if len(specs) == 0 {
 		return atomic_cmd.FunctionSpec{}, fmt.Errorf(
-			"%s declares no functions, only workers; a worker answers no request, so run it with `drift file run`", dir)
+			"%s declares no functions, only workers; a worker answers no request, so it runs on a slice: `drift apply`", dir)
 	}
 	return atomic_cmd.FunctionSpec{}, fmt.Errorf(
 		"%s declares %d functions and this serves one at a time; pick it with --function: %s",

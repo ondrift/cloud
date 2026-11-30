@@ -107,23 +107,6 @@ func TestTheSliceIsAskedOncePerRun(t *testing.T) {
 	}
 }
 
-// A local run builds for the machine that runs it, and has no slice to ask. It
-// must neither query one nor take its answer, or `drift file run` on an x86
-// laptop would build for whatever the logged-in account's slice is.
-func TestALocalRunDoesNotAskTheSlice(t *testing.T) {
-	calls := withSliceReport(t, `{"arch":"`+archOf(otherPlatform())+`"}`, nil)
-
-	stagingLocally = true
-	t.Cleanup(func() { stagingLocally = false })
-
-	if got := targetPlatform(); got != defaultTargetPlatform {
-		t.Errorf("a local run took %q from a slice, want the default %q", got, defaultTargetPlatform)
-	}
-	if *calls != 0 {
-		t.Errorf("a local run asked the slice %d time(s)", *calls)
-	}
-}
-
 // A build for the other architecture runs under emulation: slow, and needing
 // binfmt, which reads as a hang rather than as a cause. It is said once, and
 // not at all when target and host agree.

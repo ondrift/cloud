@@ -76,12 +76,7 @@
         ]
       }
     },
-    "slice": "fxevm-testnode",
-    "tests": {
-      "e2e": [
-        "make -C ../fxevm-source hardhat-tests"
-      ]
-    }
+    "slice": "fxevm-testnode"
   },
   "slots": [
     {

@@ -194,36 +194,12 @@ func sentMetadata(t *testing.T, a FuncArtifact) map[string]any {
 	return meta
 }
 
-// placedMetadata runs localSlotSink and returns the metadata.json it wrote.
-func placedMetadata(t *testing.T, a FuncArtifact) map[string]any {
-	t.Helper()
-	runner := t.TempDir()
-	bin := filepath.Join(t.TempDir(), "app")
-	if err := os.WriteFile(bin, []byte("binary"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	a.SourcePath = bin
-	if err := localSlotSink(runner)(a); err != nil {
-		t.Fatalf("localSlotSink: %v", err)
-	}
-	raw, err := os.ReadFile(filepath.Join(runner, slotDirName(a.Backend, a.Method, a.Name), "metadata.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var meta map[string]any
-	if err := json.Unmarshal(raw, &meta); err != nil {
-		t.Fatal(err)
-	}
-	return meta
-}
-
-// Both sinks carry `concurrent: true` for a concurrent Function and omit it
-// otherwise, so a Function that is not concurrent is sent exactly the metadata it
-// always was. Neither ever sends a count: the slice decides the number.
+// The operator sink carries `concurrent: true` for a concurrent Function and omits
+// it otherwise, so a Function that is not concurrent is sent exactly the metadata
+// it always was. It never sends a count: the slice decides the number.
 func TestSinks_CarryConcurrentOnlyWhenTrue(t *testing.T) {
 	for name, sink := range map[string]func(*testing.T, FuncArtifact) map[string]any{
-		"operatorSink":  sentMetadata,
-		"localSlotSink": placedMetadata,
+		"operatorSink": sentMetadata,
 	} {
 		t.Run(name, func(t *testing.T) {
 			art := FuncArtifact{Name: "rpc", Method: "post", Language: "go", Backend: "evm"}

@@ -300,8 +300,4 @@ var formatDocs = map[string]formatDoc{
 	"hook": {doc: "A local command run around `drift apply`, labelled with when: \"pre_deploy\" before " +
 		"anything is sent, \"post_deploy\" once the slice is live."},
 	"hook.run": {typ: tString, required: true, doc: "The shell command."},
-
-	"test": {doc: "A command `drift file test` runs against the project running locally; DRIFT_TEST_URL " +
-		"says where."},
-	"test.run": {typ: tString, required: true, doc: "The shell command."},
 }

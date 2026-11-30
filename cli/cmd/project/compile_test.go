@@ -114,8 +114,6 @@ func TestEveryReaderRefusesAYAMLDriftfileTheSameWay(t *testing.T) {
 		"compile": func() error { _, err := CompileDriftfile(path); return err },
 		"parse":   func() error { _, err := ParseDriftfile(path); return err },
 		"hooks":   func() error { _, _, err := ParseHooks(path); return err },
-		"tests":   func() error { _, err := ParseTests(path); return err },
-		"name":    func() error { _, err := ParseProjectName(path, ""); return err },
 	}
 	for name, read := range readers {
 		err := read()
@@ -129,7 +127,7 @@ func TestEveryReaderRefusesAYAMLDriftfileTheSameWay(t *testing.T) {
 	hcl := writeDriftfile(t, "slice \"demo\" {}\n")
 	for name, read := range map[string]func() error{
 		"compile": func() error { _, err := CompileDriftfile(hcl); return err },
-		"name":    func() error { _, err := ParseProjectName(hcl, ""); return err },
+		"hooks":   func() error { _, _, err := ParseHooks(hcl); return err },
 	} {
 		if err := read(); err != nil {
 			t.Errorf("%s refused an HCL file: %v", name, err)
@@ -306,8 +304,20 @@ func TestCompile_TheReadersReadWhatTheFileSays(t *testing.T) {
 	if got := DeclaredQueues(m); len(got) != 1 || got[0] != "txs" {
 		t.Errorf("queues = %v", got)
 	}
-	if got := m.E2ETests(); len(got) != 1 {
-		t.Errorf("tests = %v", got)
+}
+
+// A Driftfile has no test block: one is refused, naming the block.
+func TestCompile_ATestBlockIsRefused(t *testing.T) {
+	withRealSchema(t)
+	path := writeDriftfile(t, "slice \"demo\" {}\ntest \"e2e\" {\n  run = \"npm test\"\n}\n")
+	_, err := CompileDriftfile(path)
+	if err == nil || !strings.Contains(err.Error(), `"test"`) {
+		t.Fatalf("a test block: got %v, want a refusal naming the test block", err)
+	}
+
+	// The control: the same file without it compiles.
+	if _, err := CompileDriftfile(writeDriftfile(t, "slice \"demo\" {}\n")); err != nil {
+		t.Errorf("the same slice without a test block was refused: %v", err)
 	}
 }
 

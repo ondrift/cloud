@@ -593,8 +593,7 @@ func userSourceSkips(language string) []string {
 }
 
 // operatorSink is the default SlotSink: it uploads the built function to the
-// operator (the cloud deploy path). `drift file run` swaps in localSlotSink
-// to write the on-disk slot layout instead — see sink.go.
+// operator (the cloud deploy path). See sink.go.
 // invocationProtocol says how the slice may talk to this artifact.
 //
 // "loop" means the wrapper reads newline-delimited envelopes until stdin closes,
