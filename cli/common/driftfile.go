@@ -77,6 +77,16 @@ func ResetDriftfileSchemaRefresh() {
 	driftfileRefreshOnce = sync.Once{}
 }
 
+// ConsumeDriftfileSchemaRefresh marks this process's refresh as done without
+// making it, for tests whose stub API counts the requests a command makes: the
+// refresh runs on the first API contact of a process, so whichever test talks to
+// the API first would otherwise meet it, and a test's result would depend on the
+// order the tests run in.
+func ConsumeDriftfileSchemaRefresh() {
+	driftfileRefreshOnce = sync.Once{}
+	driftfileRefreshOnce.Do(func() {})
+}
+
 func refreshDriftfileSchema() {
 	req, err := http.NewRequest(http.MethodGet, APIBaseURL+"/driftfile/schema", nil)
 	if err != nil {

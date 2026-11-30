@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/ondrift/cloud/cli/common"
 )
 
 // TestMain keeps this package's tests off the network.
@@ -28,5 +30,8 @@ func TestMain(m *testing.M) {
 	if os.Getenv("DRIFT_SDK_SOURCE") == "" {
 		os.Setenv("DRIFT_SDK_SOURCE", root) // #nosec G104 -- a test process
 	}
+	// The tests' stub APIs count the requests a command makes; the CLI's schema
+	// refresh on a process's first API contact is not one of them.
+	common.ConsumeDriftfileSchemaRefresh()
 	os.Exit(m.Run())
 }

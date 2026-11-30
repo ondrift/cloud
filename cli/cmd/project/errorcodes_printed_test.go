@@ -30,7 +30,7 @@ func noSchemaProject(t *testing.T) {
 	t.Helper()
 	planStub(t, fxevmLive, `[]`) // sets an empty HOME, and serves no /driftfile/schema
 	common.ResetDriftfileSchemaRefresh()
-	t.Cleanup(common.ResetDriftfileSchemaRefresh)
+	t.Cleanup(common.ConsumeDriftfileSchemaRefresh)
 	compiledSchema = nil
 	dir := t.TempDir()
 	if err := copyTree(filepath.Join(mustAbs(t, "testdata"), "fxevm"), dir); err != nil {
