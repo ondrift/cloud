@@ -14,6 +14,10 @@ import (
 type logEntry struct {
 	Timestamp time.Time `json:"timestamp"`
 	Line      string    `json:"line"`
+	// TraceID is the trace id of the request that caused the line, when the
+	// request carried a valid traceparent. Empty for a worker's or a
+	// long-lived process's lines, which no single call caused.
+	TraceID string `json:"trace_id,omitempty"`
 }
 
 func fetchLogs(function string) ([]logEntry, error) {
@@ -39,21 +43,35 @@ func fetchLogs(function string) ([]logEntry, error) {
 	return entries, nil
 }
 
-func printLog(e logEntry) {
-	fmt.Printf("%s  %s\n", e.Timestamp.Format("2006-01-02 15:04:05.000"), e.Line)
+// formatLog renders one entry the way printLog writes it: the timestamp, the
+// line byte for byte, and with withTrace the trace id of the request that
+// caused the line, which is the request id and opens the trace.
+func formatLog(e logEntry, withTrace bool) string {
+	ts := e.Timestamp.Format("2006-01-02 15:04:05.000")
+	if withTrace && e.TraceID != "" {
+		return fmt.Sprintf("%s  %s  trace:%s", ts, e.Line, e.TraceID)
+	}
+	return fmt.Sprintf("%s  %s", ts, e.Line)
+}
+
+func printLog(e logEntry, withTrace bool) {
+	fmt.Println(formatLog(e, withTrace))
 }
 
 func Logs() *cobra.Command {
 	var tail int
 	var follow bool
+	var trace bool
 
 	cmd := &cobra.Command{
 		Use:   "logs <name>",
 		Short: "Fetch recent logs for a deployed function or worker",
 		Long: "Prints the slice's recent log lines for one function or worker, by name. A function's " +
 			"lines arrive when each call returns; a worker's arrive as it writes them, beside the " +
-			"slice's own `drift:` lines saying when it started, stopped and was restarted.",
-		Example: "  drift atomic logs send-email\n  drift atomic logs send-email --tail 50\n  drift atomic logs sequencer -f\n  drift atomic logs purge send-email",
+			"slice's own `drift:` lines saying when it started, stopped and was restarted. " +
+			"With --trace, each line written by a request also shows that request's trace id, " +
+			"which is the request id: open the trace in Drift's trace store by that id.",
+		Example: "  drift atomic logs send-email\n  drift atomic logs send-email --tail 50\n  drift atomic logs send-email --trace\n  drift atomic logs sequencer -f\n  drift atomic logs purge send-email",
 		GroupID: "operations",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -74,7 +92,7 @@ func Logs() *cobra.Command {
 			}
 
 			for _, e := range entries {
-				printLog(e)
+				printLog(e, trace)
 			}
 
 			if !follow {
@@ -102,7 +120,7 @@ func Logs() *cobra.Command {
 				}
 				for _, e := range next {
 					if e.Timestamp.After(lastTS) {
-						printLog(e)
+						printLog(e, trace)
 						lastTS = e.Timestamp
 					}
 				}
@@ -112,6 +130,7 @@ func Logs() *cobra.Command {
 
 	cmd.Flags().IntVarP(&tail, "tail", "n", 0, "Show only the N most recent lines (default: all)")
 	cmd.Flags().BoolVarP(&follow, "follow", "f", false, "Stream new log lines as they appear (poll every 1s, Ctrl-C to stop)")
+	cmd.Flags().BoolVar(&trace, "trace", false, "Show the trace id of the request that caused each line (the request id; open the trace by it)")
 	cmd.AddCommand(logsPurgeCmd())
 	return cmd
 }
