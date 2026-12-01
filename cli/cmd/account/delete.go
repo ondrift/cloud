@@ -1,6 +1,7 @@
 package account
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -84,14 +85,15 @@ func GetDeleteCmd() *cobra.Command {
 			}
 			defer resp.Body.Close()
 
-			if _, err := common.CheckResponse(resp, "delete account"); err != nil {
+			body, err := common.CheckResponse(resp, "delete account")
+			if err != nil {
 				return err
 			}
 
 			// The account (and every session for it) is gone — drop local creds.
 			_ = common.ClearSession()
 
-			fmt.Printf("Account '%s' deleted. Everything tied to it is gone, and the username is free again.\n", username)
+			fmt.Print(deletedMessage(username, body))
 			return nil
 		},
 	}
@@ -99,6 +101,30 @@ func GetDeleteCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&yes, "yes", false, "Skip confirmation prompts (for scripts). The account name argument must still match exactly.")
 	return cmd
 }
+
+// deletedMessage is what a delete that went through says: that the account is
+// gone and its username retired for good, then what the platform's answer
+// carries of the balance: the money refunded to the payments it came from, and
+// the credit Drift had granted, which was never paid and is forfeited. A delete
+// with no balance answers 204 with no body, and says neither.
+func deletedMessage(username string, body []byte) string {
+	var amounts struct {
+		RefundedCents  int `json:"refunded_cents"`
+		ForfeitedCents int `json:"forfeited_cents"`
+	}
+	_ = json.Unmarshal(body, &amounts)
+	var b strings.Builder
+	fmt.Fprintf(&b, "Account '%s' deleted. Everything tied to it is gone, and the username '%s' is retired: nobody can register it again.\n", username, username)
+	if amounts.RefundedCents > 0 {
+		fmt.Fprintf(&b, "Refunded %s to the payments it came from.\n", euro(amounts.RefundedCents))
+	}
+	if amounts.ForfeitedCents > 0 {
+		fmt.Fprintf(&b, "Forfeited %s of credit Drift had granted, which was never paid and is not refunded.\n", euro(amounts.ForfeitedCents))
+	}
+	return b.String()
+}
+
+func euro(cents int) string { return fmt.Sprintf("€%d.%02d", cents/100, cents%100) }
 
 // printAccountDeleteWarning spells out exactly what will be destroyed. Keep the
 // tone honest and direct — this is even more destructive than deleting a single
@@ -115,7 +141,13 @@ This will PERMANENTLY destroy, with no recovery:
     functions, canvas sites, the entire backbone (NoSQL, queues,
     blobs, secrets, cache), and all deployment history
   • Every snapshot and deploy artifact stored for your account
-  • Your account itself — the username becomes free for anyone
+  • Your account itself, and its username: it is retired, and
+    nobody, you included, can register it again
+
+Your balance is refunded first, to the payments it came from. Credit
+Drift granted you was never paid, so it is forfeited, not refunded.
+If a payment cannot be refunded, nothing is deleted and you are told
+how much is left.
 
 There is NO undo. There is NO backup we can restore from.
 
