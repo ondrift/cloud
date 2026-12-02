@@ -34,6 +34,15 @@
 # group have still executed side by side — so it neither serialises nor fails
 # safely. Nothing here needs exclusion anyway: these jobs build and test in a
 # container and hold no shared resource.
+#
+# ── ONE JOB AT A TIME ───────────────────────────────────────────────────────
+#
+# Every job runs on the `ci` runner, which has one slot, and the jobs are
+# chained with `needs:` in one fixed order: changes, branch-name, cli, sdk,
+# sdk-wire, sdk-rust, conformance, conformance-slice, gate. A job whose own `if:`
+# filters it out is skipped, and the chain goes on past it: an `always()` and a
+# result check on the job before it let a skipped one through and stop a failed
+# one.
 
 name: PR
 
@@ -47,7 +56,7 @@ permissions:
 jobs:
   changes:
     name: What changed
-    runs-on: ubuntu-latest
+    runs-on: ci
     outputs:
       cli: ${{ steps.filter.outputs.cli }}
       sdk: ${{ steps.filter.outputs.sdk }}
@@ -70,7 +79,8 @@ jobs:
 
   branch-name:
     name: Branch name declares the bump
-    runs-on: ubuntu-latest
+    needs: changes
+    runs-on: ci
     steps:
       # The branch prefix is what the release workflow reads to decide the
       # version bump. A PR whose branch says nothing releases nothing, so an
@@ -146,9 +156,13 @@ jobs:
 
   cli:
     name: CLI — build, vet, test
-    needs: changes
-    if: needs.changes.outputs.cli == 'true'
-    runs-on: ubuntu-latest
+    needs: [changes, branch-name]
+    if: |
+      always() &&
+      needs.changes.outputs.cli == 'true' &&
+      needs.changes.result == 'success' &&
+      needs['branch-name'].result != 'failure' && needs['branch-name'].result != 'cancelled'
+    runs-on: ci
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -272,9 +286,13 @@ jobs:
 
   sdk:
     name: SDK — build, vet, test
-    needs: changes
-    if: needs.changes.outputs.sdk == 'true'
-    runs-on: ubuntu-latest
+    needs: [changes, cli]
+    if: |
+      always() &&
+      needs.changes.outputs.sdk == 'true' &&
+      needs.changes.result == 'success' &&
+      needs.cli.result != 'failure' && needs.cli.result != 'cancelled'
+    runs-on: ci
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -324,9 +342,13 @@ jobs:
   # Go's build. Rust's are the job after this one, for the same reason.
   sdk-wire:
     name: SDK — php, python, node, ruby on the wire
-    needs: changes
-    if: needs.changes.outputs.sdk == 'true'
-    runs-on: ubuntu-latest
+    needs: [changes, sdk]
+    if: |
+      always() &&
+      needs.changes.outputs.sdk == 'true' &&
+      needs.changes.result == 'success' &&
+      needs.sdk.result != 'failure' && needs.sdk.result != 'cancelled'
+    runs-on: ci
     steps:
       - uses: actions/checkout@v4
       # php and ruby are NOT in this runner image, and the wire tests below
@@ -401,9 +423,13 @@ jobs:
   # SDK's checks and needs nothing the others build.
   sdk-rust:
     name: SDK — rust
-    needs: changes
-    if: needs.changes.outputs.sdk == 'true'
-    runs-on: ubuntu-latest
+    needs: [changes, sdk-wire]
+    if: |
+      always() &&
+      needs.changes.outputs.sdk == 'true' &&
+      needs.changes.result == 'success' &&
+      needs['sdk-wire'].result != 'failure' && needs['sdk-wire'].result != 'cancelled'
+    runs-on: ci
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -432,9 +458,13 @@ jobs:
   # cases): one hello line, exit status 0, the handler never called.
   conformance:
     name: SDK conformance — six languages, one set of assertions
-    needs: changes
-    if: needs.changes.outputs.sdk == 'true'
-    runs-on: ubuntu-latest
+    needs: [changes, sdk-rust]
+    if: |
+      always() &&
+      needs.changes.outputs.sdk == 'true' &&
+      needs.changes.result == 'success' &&
+      needs['sdk-rust'].result != 'failure' && needs['sdk-rust'].result != 'cancelled'
+    runs-on: ci
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -534,9 +564,13 @@ jobs:
   # the two share the toolchains and nothing else, so each installs its own.
   conformance-slice:
     name: SDK conformance — queue cases against a standalone slice
-    needs: changes
-    if: needs.changes.outputs.sdk == 'true'
-    runs-on: ubuntu-latest
+    needs: [changes, conformance]
+    if: |
+      always() &&
+      needs.changes.outputs.sdk == 'true' &&
+      needs.changes.result == 'success' &&
+      needs.conformance.result != 'failure' && needs.conformance.result != 'cancelled'
+    runs-on: ci
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -622,7 +656,7 @@ jobs:
     name: all gates
     needs: [changes, branch-name, cli, sdk, sdk-wire, sdk-rust, conformance, conformance-slice]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ci
     steps:
       - name: decide
         env:
