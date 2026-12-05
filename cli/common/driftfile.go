@@ -214,7 +214,13 @@ func driftfileVersionOf(raw []byte) string {
 // 2.3.0 adds poll_ms and max_retry on a queue function, which the compiler writes
 // from the `poll` and `max_retries` attributes of `function "QUEUE <name>"`, and
 // `alerts` on a function, which it writes from its `alert` blocks.
-const ImplementedDriftfileFormat = "2.3.0"
+//
+// 2.4.0 changes what the egress text says (a block that names hosts without a
+// mode is an allowlist), and no key.
+//
+// 3.0.0 removes `tests`, which the compiler no longer writes: a `test` block is
+// refused at compile time.
+const ImplementedDriftfileFormat = "3.0.0"
 
 // DriftfileFormatHeader carries ImplementedDriftfileFormat on every
 // authenticated request.
