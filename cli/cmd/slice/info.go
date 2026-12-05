@@ -79,41 +79,55 @@ func FetchScheduler() (*Scheduler, error) {
 	return &s, nil
 }
 
-// Envelope is the part of the slice's quota document `drift slice info` reads:
-// what the slice holds and what each part of it is allowed.
+// Shape is what `drift slice info` says the slice holds and what each part of
+// it is allowed: each slot's booking, each store's size, each queue's depth.
 //
-// The platform emits it as the DRIFT_QUOTA_CONFIG the slice enforces
-// (tier.QuotaConfigMap), and the slice parses it by field name, so these tags
-// are that contract's names. Only what a person asks about is decoded here.
-type Envelope struct {
-	Slots               map[string]int `json:"atomic_function_slots"`
-	Buckets             map[string]int `json:"blob_bucket_quotas"`
-	Collections         map[string]int `json:"no_sql_collection_quotas"`
-	Databases           map[string]int `json:"sql_database_quotas"`
-	Queues              map[string]int `json:"queue_quotas"`
-	QueueDepth          int            `json:"queue_max_depth"`
-	RealtimeConnections int            `json:"realtime_max_connections"`
-	AtomicStorageBytes  int64          `json:"atomic_max_storage_bytes"`
-	LogRetentionHours   int            `json:"log_retention_hours"`
+// It is read from the slice's declared record, GET /ops/slice?name=, the one
+// `drift apply` and `drift plan` read. The slice enforces the same figures: the
+// platform projects them from that record (tier.QuotaConfigMap) into the quota
+// envelope it hands the slice, and serves the envelope to no client.
+type Shape struct {
+	// Slots is each declared function slot's booking, in bytes.
+	Slots               []int
+	Buckets             map[string]int
+	Collections         map[string]int
+	Databases           map[string]int
+	Queues              map[string]int
+	QueueDepth          int
+	RealtimeConnections int
+	AtomicStorageBytes  int64
+	LogRetentionHours   int
 }
 
-// FetchEnvelope reads the active slice's quota envelope.
-func FetchEnvelope() (*Envelope, error) {
-	resp, err := common.DoRequest(http.MethodGet, common.APIBaseURL+"/ops/slice/quota", nil)
-	if err != nil {
-		return nil, common.TransportError("read the slice's limits", err)
+// shapeOf reads a decoded config as the platform's envelope does: a slot is a
+// declared function with the memory it books, and every other figure is the
+// declared one, at the path the platform's wire shape puts it (parent fields
+// under lowercase keys, leaf limits under their Go names).
+func shapeOf(cfg map[string]any) Shape {
+	s := Shape{
+		Buckets:             mapAt(cfg, []string{"backbone", "blobs", "buckets"}),
+		Collections:         mapAt(cfg, []string{"backbone", "nosql", "collections"}),
+		Databases:           mapAt(cfg, []string{"backbone", "sql", "databases"}),
+		Queues:              mapAt(cfg, []string{"backbone", "queues", "queues"}),
+		QueueDepth:          intAt(cfg, []string{"backbone", "queues", "MaxDepthEach"}),
+		RealtimeConnections: intAt(cfg, []string{"backbone", "realtime", "MaxConcurrentConnections"}),
+		AtomicStorageBytes:  int64(intAt(cfg, []string{"atomic", "MaxStorageBytes"})),
+		LogRetentionHours:   intAt(cfg, []string{"atomic", "MaxNumberOfHoursForLogRetention"}),
 	}
-	defer resp.Body.Close()
+	for _, f := range declaredFunctions(cfg) {
+		s.Slots = append(s.Slots, f.MemoryBytes)
+	}
+	return s
+}
 
-	body, err := common.CheckResponse(resp, "read the slice's limits")
+// FetchShape reads the named slice's shape from its declared record.
+func FetchShape(name string) (*Shape, error) {
+	rec, err := fetchSliceRecord(name)
 	if err != nil {
 		return nil, err
 	}
-	var e Envelope
-	if err := json.Unmarshal(body, &e); err != nil {
-		return nil, fmt.Errorf("Couldn't read the slice's limits: the API response didn't look right (%w)", err)
-	}
-	return &e, nil
+	s := shapeOf(rec.Config)
+	return &s, nil
 }
 
 // recordedPrice is what the active slice costs, as the stored figure renders
@@ -145,7 +159,7 @@ func recordedPrice(name string) string {
 // A zero figure is never printed as a limit. Every limit in Drift is read as
 // unbounded or as the platform's default at zero, so the lines below say a
 // number only where there is one.
-func printShapeSection(w io.Writer, e *Envelope, price string) {
+func printShapeSection(w io.Writer, e *Shape, price string) {
 	fmt.Fprintf(w, "\n  shape\n")
 	if price == "" {
 		fmt.Fprintf(w, "    %-14s not recorded\n", "price")
@@ -306,10 +320,10 @@ func getInfoCmd() *cobra.Command {
 
 			// What it holds and costs, last: the compute above is what is
 			// happening now, and this is what was bought.
-			if env, eerr := FetchEnvelope(); eerr != nil {
+			if shape, eerr := FetchShape(active); eerr != nil {
 				fmt.Fprintf(cmd.OutOrStdout(), "\n  shape          couldn't be read: %v\n", eerr)
 			} else {
-				printShapeSection(cmd.OutOrStdout(), env, recordedPrice(active))
+				printShapeSection(cmd.OutOrStdout(), shape, recordedPrice(active))
 			}
 			return nil
 		},

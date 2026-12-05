@@ -7,50 +7,84 @@ import (
 	"testing"
 )
 
-// The quota envelope is a wire contract the slice parses by field name, and the
-// CLI reads only the part a person asks about. Every figure is a number, so a
-// key the platform renames decodes as zero, which reads as "unbounded".
-const envelopeBody = `{
-  "declaration_model": true,
-  "atomic_function_slots": {"get:ping": 33554432, "post:rpc": 67108864, "worker:sequencer": 33554432},
-  "blob_bucket_quotas": {"uploads": 268435456},
-  "queue_max_depth": 100,
-  "queue_quotas": {"orders": 0, "notify": 200},
-  "no_sql_collection_quotas": {"sessions": 33554432},
-  "sql_max_databases": 1,
-  "sql_database_quotas": {"ledger": 10485760},
-  "realtime_max_connections": 50,
-  "atomic_max_storage_bytes": 1073741824,
-  "log_retention_hours": 24
+// recordBody is GET /ops/slice?name= for a configured slice, in the platform's
+// wire shape: parent fields under lowercase keys, leaf limits under their Go
+// names. Every figure the shape section prints is in it.
+const recordBody = `{
+  "name": "app",
+  "tier": "custom",
+  "monthly_cost_cents": 768,
+  "config": {
+    "atomic": {
+      "MaxStorageBytes": 1073741824,
+      "MaxNumberOfHoursForLogRetention": 24,
+      "functions": [
+        {"name": "get:ping", "memory_bytes": 33554432},
+        {"name": "post:rpc", "memory_bytes": 67108864},
+        {"name": "worker:sequencer", "memory_bytes": 33554432}
+      ]
+    },
+    "backbone": {
+      "blobs": {"buckets": {"uploads": 268435456}},
+      "nosql": {"collections": {"sessions": 33554432}},
+      "sql": {"MaxDatabases": 1, "databases": {"ledger": 10485760}},
+      "queues": {"MaxDepthEach": 100, "queues": {"orders": 0, "notify": 200}},
+      "realtime": {"MaxConcurrentConnections": 50}
+    }
+  }
 }`
 
-func TestEnvelope_DecodesTheQuotaDocument(t *testing.T) {
-	var e Envelope
-	if err := json.Unmarshal([]byte(envelopeBody), &e); err != nil {
-		t.Fatalf("the envelope must decode: %v", err)
+// shapeFromRecord decodes recordBody as fetchSliceRecord does and reads its
+// shape.
+func shapeFromRecord(t *testing.T) Shape {
+	t.Helper()
+	var rec sliceRecord
+	if err := json.Unmarshal([]byte(recordBody), &rec); err != nil {
+		t.Fatalf("the record must decode: %v", err)
 	}
-	if len(e.Slots) != 3 || e.Slots["post:rpc"] != 67108864 {
-		t.Errorf("slots decoded wrong: %v", e.Slots)
+	return shapeOf(rec.Config)
+}
+
+func TestShape_IsReadFromTheSlicesRecord(t *testing.T) {
+	s := shapeFromRecord(t)
+	if len(s.Slots) != 3 || s.Slots[1] != 67108864 {
+		t.Errorf("slots read wrong: %v", s.Slots)
 	}
-	if e.Buckets["uploads"] != 268435456 || e.Collections["sessions"] != 33554432 || e.Databases["ledger"] != 10485760 {
-		t.Errorf("stores decoded wrong: %+v", e)
+	if s.Buckets["uploads"] != 268435456 || s.Collections["sessions"] != 33554432 || s.Databases["ledger"] != 10485760 {
+		t.Errorf("stores read wrong: %+v", s)
 	}
-	if e.Queues["orders"] != 0 || e.Queues["notify"] != 200 || e.QueueDepth != 100 {
-		t.Errorf("queues decoded wrong: %+v", e)
+	if s.Queues["orders"] != 0 || s.Queues["notify"] != 200 || s.QueueDepth != 100 {
+		t.Errorf("queues read wrong: %+v", s)
 	}
-	if e.RealtimeConnections != 50 || e.AtomicStorageBytes != 1073741824 || e.LogRetentionHours != 24 {
-		t.Errorf("slice-wide figures decoded wrong: %+v", e)
+	if s.RealtimeConnections != 50 || s.AtomicStorageBytes != 1073741824 || s.LogRetentionHours != 24 {
+		t.Errorf("slice-wide figures read wrong: %+v", s)
+	}
+}
+
+// `drift slice info` prints the slice's shape from its record. It read a quota
+// envelope the platform no longer serves to a client, so on alpha every run
+// printed "shape couldn't be read: not found".
+func TestInfo_PrintsTheShapeFromTheSlicesRecord(t *testing.T) {
+	doc := actionsDocument(t, nil, nil)
+	out, err := runInfo(t, platformStub{actionsStatus: 200, actionsBody: doc, record: recordBody})
+	if err != nil {
+		t.Fatalf("info: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "couldn't be read") {
+		t.Fatalf("the shape was not read:\n%s", out)
+	}
+	for _, want := range []string{"3 booked, 128 MiB", "ledger 10 MiB", "notify 200 messages", "50 connections"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the shape section lacks %q:\n%s", want, out)
+		}
 	}
 }
 
 func renderShape(t *testing.T, price string) string {
 	t.Helper()
-	var e Envelope
-	if err := json.Unmarshal([]byte(envelopeBody), &e); err != nil {
-		t.Fatal(err)
-	}
+	s := shapeFromRecord(t)
 	var out bytes.Buffer
-	printShapeSection(&out, &e, price)
+	printShapeSection(&out, &s, price)
 	return out.String()
 }
 
@@ -97,11 +131,11 @@ func TestShapeSection_DoesNotInventAPrice(t *testing.T) {
 // A slice that declares nothing of a kind prints nothing of that kind.
 func TestShapeSection_OmitsWhatTheSliceDoesNotHold(t *testing.T) {
 	var out bytes.Buffer
-	printShapeSection(&out, &Envelope{}, "free")
+	printShapeSection(&out, &Shape{}, "free")
 	got := out.String()
 	for _, absent := range []string{"databases", "collections", "buckets", "queues", "slots"} {
 		if strings.Contains(got, absent) {
-			t.Errorf("an empty envelope printed a %s line:\n%s", absent, got)
+			t.Errorf("an empty shape printed a %s line:\n%s", absent, got)
 		}
 	}
 	if !strings.Contains(got, "free") {

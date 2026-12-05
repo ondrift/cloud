@@ -15,6 +15,8 @@ type platformStub struct {
 	actionsStatus int
 	actionsBody   string
 	schedulerDown bool
+	// record is the body of GET /ops/slice?name=; `{}` when empty.
+	record string
 }
 
 func (p platformStub) serve(w http.ResponseWriter, r *http.Request) {
@@ -31,7 +33,21 @@ func (p platformStub) serve(w http.ResponseWriter, r *http.Request) {
 	case "/ops/atomic/workers":
 		_, _ = w.Write([]byte(`[]`))
 	case "/ops/slice/quota":
-		_, _ = w.Write([]byte(`{}`))
+		// The platform serves no quota envelope to a client, so this answers
+		// what alpha answers.
+		http.NotFound(w, r)
+	case "/ops/slice":
+		// One path, two reads, as the platform's: the caller's slices without
+		// `name`, the one slice's record with it.
+		if r.URL.Query().Get("name") == "" {
+			_, _ = w.Write([]byte(`[]`))
+			return
+		}
+		if p.record == "" {
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
+		_, _ = w.Write([]byte(p.record))
 	default:
 		_, _ = w.Write([]byte(`[]`))
 	}
