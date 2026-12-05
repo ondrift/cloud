@@ -14,9 +14,13 @@ import (
 
 func nosqlCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:     "nosql",
-		Short:   "Read and write JSON documents to the Backbone NoSQL store",
-		Example: "  drift backbone nosql write --data '{\"key\":\"user-1\",\"name\":\"Alice\"}'\n  drift backbone nosql read --key user-1\n  drift backbone nosql list --collection users --field status --value active\n  drift backbone nosql drop old-logs",
+		Use:   "nosql",
+		Short: "Read and write JSON documents to the Backbone NoSQL store",
+		Example: "  drift backbone nosql write --data '{\"_id\":\"user-1\",\"name\":\"Alice\"}'\n" +
+			"  drift backbone nosql list --field _id --value user-1\n" +
+			"  drift backbone nosql read --key 1_1764900000000000000\n" +
+			"  drift backbone nosql list --collection users --field status --value active\n" +
+			"  drift backbone nosql drop old-logs",
 	}
 	cmd.AddCommand(nosqlWriteCmd(), nosqlReadCmd(), nosqlListCmd(), nosqlDropCmd())
 	return cmd
@@ -25,10 +29,17 @@ func nosqlCmd() *cobra.Command {
 func nosqlWriteCmd() *cobra.Command {
 	var collection, data string
 	cmd := &cobra.Command{
-		Use:     "write",
-		Short:   "Write a JSON document to a collection",
-		Example: "  drift backbone nosql write --data '{\"key\":\"user-1\",\"name\":\"Alice\"}'\n  drift backbone nosql write --collection users --data '{\"key\":\"user-2\",\"name\":\"Bob\"}'",
-		Args:    cobra.NoArgs,
+		Use:   "write",
+		Short: "Write a JSON document to a collection",
+		Long: "Write a JSON document to a collection.\n\n" +
+			"The slice gives every document its own key, `_key`, which `list` shows and\n" +
+			"`read --key` takes. A field the document carries, `key` included, is stored as\n" +
+			"data and never used as its key.\n\n" +
+			"Give the document an `_id` to write it again rather than add a second one: a write\n" +
+			"whose `_id` matches a document in the collection replaces that document.",
+		Example: "  drift backbone nosql write --data '{\"_id\":\"user-1\",\"name\":\"Alice\"}'\n" +
+			"  drift backbone nosql write --collection users --data '{\"_id\":\"user-2\",\"name\":\"Bob\"}'",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if data == "" {
 				e := fmt.Errorf("Couldn't write document: --data is required.")
@@ -256,10 +267,11 @@ rather than merely the oldest.`,
 func nosqlReadCmd() *cobra.Command {
 	var collection, key string
 	cmd := &cobra.Command{
-		Use:     "read",
-		Short:   "Read a document by key from a collection",
-		Example: "  drift backbone nosql read --key user-1\n  drift backbone nosql read --collection users --key user-1",
-		Args:    cobra.NoArgs,
+		Use:   "read",
+		Short: "Read a document by key from a collection",
+		Example: "  drift backbone nosql read --key 1_1764900000000000000\n" +
+			"  drift backbone nosql read --collection users --key 2_1764900000000000000",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if key == "" {
 				e := fmt.Errorf("Couldn't read document: --key is required.\nHint: to browse every document in a collection instead, use 'drift backbone nosql list --collection <name>'.")
@@ -288,7 +300,7 @@ func nosqlReadCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&collection, "collection", "", "Collection name (default: \"default\")")
-	cmd.Flags().StringVar(&key, "key", "", "Document key to retrieve")
+	cmd.Flags().StringVar(&key, "key", "", "The document's _key, as list shows it")
 	// Deliberately not cmd.MarkFlagRequired("key") — that fires cobra's own
 	// generic "required flag(s) not set" error before RunE ever runs, which
 	// pre-empts the more specific, hint-carrying message below.
