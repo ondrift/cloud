@@ -118,12 +118,13 @@ func GetExportCmd() *cobra.Command {
 		Long: `Download everything in this account as one archive.
 
 Walks every slice you own and writes its shape, its NoSQL documents, its blobs,
-its secret NAMES and its Deed records into a single zip.
+its SQL databases, the messages waiting in its queues, its secret NAMES and its
+Deed records into a single zip.
 
 It reads nothing you could not already read yourself — it calls the same
-endpoints 'drift backbone nosql list', 'drift backbone blob get' and
-'drift deed vault list' call, with your own credentials. What it adds is the
-walk.
+endpoints 'drift backbone nosql list', 'drift backbone blob get',
+'drift backbone sql list' and 'drift deed vault list' call, with your own
+credentials. What it adds is the walk. Reading a queue takes nothing off it.
 
 SECRET VALUES ARE NOT INCLUDED unless you pass --include-secret-values and
 confirm. A leaked archive should not be the same thing as a leaked credential
@@ -247,6 +248,8 @@ func exportSlice(e *exportWriter, s sliceCmd.SliceEntry, includeSecretValues boo
 	for bucket := range live.Config.Backbone.Blobs.Buckets {
 		exportBucket(e, s.Name, base, bucket)
 	}
+	exportSQL(e, s.Name, base)
+	exportQueues(e, s.Name, base)
 	exportSecrets(e, s.Name, base, includeSecretValues)
 	exportDeed(e, s.Name, base)
 }
@@ -331,6 +334,70 @@ func exportBucket(e *exportWriter, sliceName, base, bucket string) {
 		// The key verbatim, so a key containing slashes lands as the nested path
 		// it already is rather than as a filename with slashes in it.
 		e.add(path.Join(base, "blobs", bucket, k), raw)
+	}
+}
+
+// exportSQL writes every SQL database the slice holds as the SQL that recreates
+// it, the slice's own dump: the schema and every row, as text.
+//
+// The databases the slice HOLDS, not the ones it declares: a declared database
+// nothing has created yet has no dump, and asking for one would be reported as
+// a failed read.
+func exportSQL(e *exportWriter, sliceName, base string) {
+	body, err := sliceGet(sliceName, common.APIBaseURL+"/ops/backbone/sql/admin/list", "export sql databases")
+	if err != nil {
+		e.skip(fmt.Sprintf("%s: sql databases", sliceName), err)
+		return
+	}
+	var dbs []struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(body, &dbs); err != nil {
+		e.skip(fmt.Sprintf("%s: sql databases", sliceName), err)
+		return
+	}
+	for _, db := range dbs {
+		dump, err := sliceGet(sliceName,
+			fmt.Sprintf("%s/ops/backbone/admin/sql/dump?name=%s", common.APIBaseURL, url.QueryEscape(db.Name)),
+			"export sql database")
+		if err != nil {
+			e.skip(fmt.Sprintf("%s: sql %s", sliceName, db.Name), err)
+			continue
+		}
+		e.add(path.Join(base, "sql", db.Name+".sql"), dump)
+	}
+}
+
+// exportQueues writes the messages waiting in every queue the slice holds, as
+// the slice lists them: each one's id, the body that was queued, and when.
+//
+// The dump reads a queue and takes nothing off it, so exporting does not
+// consume the messages a function is waiting for.
+func exportQueues(e *exportWriter, sliceName, base string) {
+	body, err := sliceGet(sliceName, common.APIBaseURL+"/ops/backbone/admin/queue/list", "export queue names")
+	if err != nil {
+		e.skip(fmt.Sprintf("%s: queues", sliceName), err)
+		return
+	}
+	var queues []string
+	if err := json.Unmarshal(body, &queues); err != nil {
+		e.skip(fmt.Sprintf("%s: queues", sliceName), err)
+		return
+	}
+	for _, q := range queues {
+		raw, err := sliceGet(sliceName,
+			fmt.Sprintf("%s/ops/backbone/admin/queue/dump?queue=%s", common.APIBaseURL, url.QueryEscape(q)),
+			"export queue")
+		if err != nil {
+			e.skip(fmt.Sprintf("%s: queue %s", sliceName, q), err)
+			continue
+		}
+		var msgs []json.RawMessage
+		if err := json.Unmarshal(raw, &msgs); err != nil {
+			e.skip(fmt.Sprintf("%s: queue %s", sliceName, q), err)
+			continue
+		}
+		e.addJSON(path.Join(base, "queues", q+".json"), msgs)
 	}
 }
 
@@ -477,6 +544,8 @@ func readme(username, stamp string, includeSecretValues bool, problems []string)
 	b.WriteString("                              declared collections and buckets\n")
 	b.WriteString("  slices/<slice>/nosql/       every document in every declared collection\n")
 	b.WriteString("  slices/<slice>/blobs/       every object in every declared bucket, as bytes\n")
+	b.WriteString("  slices/<slice>/sql/         every SQL database, as the SQL that recreates it\n")
+	b.WriteString("  slices/<slice>/queues/      the messages waiting in every queue: id, body, time\n")
 	b.WriteString("  slices/<slice>/secrets.json the NAMES of this slice's secrets\n")
 	b.WriteString("  slices/<slice>/deed/        vault entries, device registries, pocket key names\n\n")
 	b.WriteString("WHAT IS DELIBERATELY NOT HERE\n")
