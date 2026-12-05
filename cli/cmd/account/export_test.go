@@ -102,6 +102,43 @@ func fakePlatform(t *testing.T, seenSliceHeaders *[]string) *httptest.Server {
 		_, _ = w.Write([]byte("THE-PLAINTEXT-VALUE"))
 	})
 
+	// The databases and queues a slice HOLDS. Only `alpha` holds any; `beta`
+	// answers empty lists, as a slice with none does.
+	mux.HandleFunc("/ops/backbone/sql/admin/list", func(w http.ResponseWriter, r *http.Request) {
+		record(r)
+		if r.Header.Get("X-Slice") != "alpha" {
+			_, _ = w.Write([]byte(`[]`))
+			return
+		}
+		_, _ = w.Write([]byte(`[{"name":"ledger","size_bytes":8192}]`))
+	})
+	mux.HandleFunc("/ops/backbone/admin/sql/dump", func(w http.ResponseWriter, r *http.Request) {
+		record(r)
+		if r.Header.Get("X-Slice") != "alpha" || r.URL.Query().Get("name") != "ledger" {
+			http.Error(w, `{"error":"no such database"}`, http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/sql")
+		_, _ = w.Write([]byte(ledgerDump))
+	})
+	mux.HandleFunc("/ops/backbone/admin/queue/list", func(w http.ResponseWriter, r *http.Request) {
+		record(r)
+		if r.Header.Get("X-Slice") != "alpha" {
+			_, _ = w.Write([]byte(`[]`))
+			return
+		}
+		_, _ = w.Write([]byte(`["jobs"]`))
+	})
+	mux.HandleFunc("/ops/backbone/admin/queue/dump", func(w http.ResponseWriter, r *http.Request) {
+		record(r)
+		if r.Header.Get("X-Slice") != "alpha" || r.URL.Query().Get("queue") != "jobs" {
+			http.Error(w, `{"error":"queue not found"}`, http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(`[{"id":"m1","body":{"task":"resize","n":1},"timestamp":1764900000},` +
+			`{"id":"m2","body":"plain text","timestamp":1764900060}]`))
+	})
+
 	mux.HandleFunc("/ops/deed/admin/vault/list", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode([]string{})
 	})
@@ -115,6 +152,11 @@ func fakePlatform(t *testing.T, seenSliceHeaders *[]string) *httptest.Server {
 	t.Cleanup(srv.Close)
 	return srv
 }
+
+// ledgerDump is what the slice's SQL dump answers for `alpha`'s one database:
+// the statements that recreate it, as text.
+const ledgerDump = "CREATE TABLE entries (id INTEGER PRIMARY KEY, amount INTEGER);\n" +
+	"INSERT INTO entries VALUES(1,250);\n"
 
 // loginAgainst points the CLI at the fake platform with a session whose token
 // carries a username, since the export refuses without one.
@@ -253,6 +295,37 @@ func TestBlobsAreWrittenUnderTheirOwnKeys(t *testing.T) {
 	}
 }
 
+// Every SQL database is written as the SQL that recreates it, and every queue
+// as the messages waiting in it, each with the body that was queued.
+func TestSQLDatabasesAndQueuedMessagesAreExported(t *testing.T) {
+	srv := fakePlatform(t, nil)
+	loginAgainst(t, srv)
+	z := runExport(t)
+
+	if got := read(t, z, "slices/alpha/sql/ledger.sql"); got != ledgerDump {
+		t.Errorf("ledger.sql holds %q, want the slice's dump %q", got, ledgerDump)
+	}
+
+	var msgs []struct {
+		ID   string          `json:"id"`
+		Body json.RawMessage `json:"body"`
+	}
+	if err := json.Unmarshal([]byte(read(t, z, "slices/alpha/queues/jobs.json")), &msgs); err != nil {
+		t.Fatalf("decode jobs.json: %v", err)
+	}
+	if len(msgs) != 2 || msgs[0].ID != "m1" || msgs[1].ID != "m2" {
+		t.Fatalf("jobs.json holds %+v, want the two messages m1 and m2", msgs)
+	}
+	if string(msgs[1].Body) != `"plain text"` {
+		t.Errorf("m2's body is %s, want the string that was queued", msgs[1].Body)
+	}
+
+	// Both reads succeeded, so neither is reported as missing.
+	if readme := read(t, z, "README.txt"); strings.Contains(readme, "INCOMPLETE") {
+		t.Errorf("the archive reports a failed read:\n%s", readme)
+	}
+}
+
 // THE DEFAULT MUST NOT PUT CREDENTIALS IN THE FILE.
 //
 // A leaked export should not be the same thing as a leaked credential store, so
@@ -354,8 +427,10 @@ func TestASliceThatDeclaresNothingStillGetsItsShape(t *testing.T) {
 		t.Fatalf("beta's shape is missing: %v", names(z))
 	}
 	for _, f := range z.File {
-		if strings.Contains(f.Name, "slices/beta/nosql/") || strings.Contains(f.Name, "slices/beta/blobs/") {
-			t.Errorf("beta declares no collections or buckets, but the archive holds %s", f.Name)
+		for _, dir := range []string{"nosql/", "blobs/", "sql/", "queues/"} {
+			if strings.Contains(f.Name, "slices/beta/"+dir) {
+				t.Errorf("beta holds no collections, buckets, databases or queues, but the archive holds %s", f.Name)
+			}
 		}
 	}
 }

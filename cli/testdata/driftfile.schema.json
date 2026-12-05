@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://api.ondrift.eu/driftfile/schema",
   "$comment": "AUTHORITATIVE schema of the document a Driftfile compiles to. A Driftfile is written in HCL; the CLI compiles it into a JSON document and validates THAT document against this schema, so the schema describes exactly the keys the compiler can write and no others. Embedded in the api binary and served from https://api.ondrift.eu/driftfile/schema. Documentation lives HERE, in `description` (user-facing, rendered on hover by any editor that reads JSON Schema), `default` (what omission means), `examples`, and `$comment` (notes for whoever edits the schema). A doc that ships beside the schema is a doc that drifts from it. || VERSIONING: `version` below is the format's own semver. MAJOR = a field removed, renamed or retyped, so an older client cannot read a document written for it; MINOR = a new optional field, which older clients round-trip untouched; PATCH = documentation only. Bump it in the same change that alters the schema, because the api serves this number and clients compare it against the one they implement. A MAJOR difference is the one a client REFUSES on; a MINOR difference it says out loud when it lints or applies a Driftfile. || WHAT LIVES HERE: the GRAMMAR (which keys exist, their shape, their fixed defaults) and, deliberately, the BOUNDS a client must apply before it can reach the platform: the booking range published in `x-drift.memory-pattern`, and the compiled floor and interpreted-language set beside it. Those are here so a booking outside them is refused by the CLI on the laptop rather than by the api after a deploy has been confirmed and uploaded, which is most of what serving the format is for. A bound here is a COPY, never the authority: `tier` enforces the range and the compiled floor, the slice's deploy branch owns the interpreted set, and tests assert the copies still agree (driftfile_test.go for the memory range and the compiled floor, the operator's routes tests for the language set) rather than trusting them to be edited together. Add a bound here only with the test that pins it to its owner. A `default` must be a fixed property of the format, and a value no client could act on offline has no reason to be in this document at all.",
-  "version": "2.3.0",
+  "version": "3.0.0",
   "x-drift": {
     "$comment": "BOUNDS THE PLATFORM ENFORCES, published so a client can apply them before it can reach the api. They live at the ROOT because they describe the platform rather than any key of a document. The booking range is here too: the compiled document carries no memory key, because a Function's and a Worker's booking belongs to the slice's shape, so there is no property for a pattern to hang on, and a client reads the range from `memory-pattern` below. || Each is a COPY, never the authority: `memory-pattern` copies tier.MinFunctionMemoryBytes and tier.MaxFunctionMemoryBytes, `compiled-minimum` copies tier.MinCompiledFunctionMemoryBytes, and the slice's deploy branch owns the interpreted set. driftfile_test.go asserts the range and the floor still equal tier's. A client carrying any of these rules privately would be a second definition that drifts. || `memory-pattern` encodes the RANGE, not just the shape: 8MB to 256MB, whole megabytes, with no GB unit because the ceiling is below 1GB. Multiples of 8 are not required. || The compiled floor and the interpreted set cannot be a `pattern`: a pattern constrains the DOCUMENT, and nothing in a document says what language a handler is written in, which is detected from the source beside the Driftfile, and only the client can see that. || The set is keyed on the INTERPRETED four rather than the compiled ones because that is the stable side; the wire value for a compiled language is a known-moving target, so an unrecognised language is treated as compiled. A client that does not know these keys ignores them, and the api still refuses the deploy.",
     "memory-pattern": "^([89]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-6])MB$",
@@ -552,10 +552,11 @@
     "egressSection": {
       "type": "object",
       "additionalProperties": false,
+      "description": "What the slice may dial out to. A slice with no `egress` block at all is open: it may reach any public host on every port. A block that names `hosts` without a `mode` is an allowlist of exactly those hosts. In both modes the private ranges (RFC-1918, link-local, CGNAT, loopback) are refused by both enforcers, the network rule and the slice's own runtime, and a declared host that resolves inside the platform is never granted.",
       "properties": {
         "mode": {
           "type": "string",
-          "description": "Outbound posture: 'open' allows any public host; 'allowlist' denies egress not listed in hosts.",
+          "description": "Outbound posture: 'open' allows any public host on every port, and is the default for a slice that declares no egress block at all; 'allowlist' admits only the hosts listed in `hosts`. A block that names `hosts` without a `mode` is an allowlist of those hosts, not an open slice that ignores them.",
           "enum": [
             "open",
             "allowlist"
@@ -564,10 +565,10 @@
         },
         "hosts": {
           "type": "array",
-          "description": "Allowed outbound hostnames when mode=allowlist. Format 'host' or 'host:port' (default port 443). Concrete hostnames only: a wildcard cannot be resolved to an address, so it cannot become a rule.",
+          "description": "The hosts an allowlist admits, as 'host' or 'host:port'. A bare host admits every port on it; there is no default port. Concrete hostnames only: a wildcard cannot be resolved to an address, so it cannot become a rule. Hostnames are resolved to addresses when the list is applied and when it is refreshed.",
           "items": {
             "type": "string",
-            "description": "An allowlisted host, e.g. api.stripe.com, smtp.sendgrid.net:587.",
+            "description": "An allowlisted host, e.g. api.stripe.com, smtp.sendgrid.net:587. A bare host admits every port on it.",
             "pattern": "^[^*]+$",
             "$comment": "The pattern excludes '*' anywhere, and this field used to advertise the opposite: the description offered '*.amazonaws.com' as an example while the operator's resolver skipped any '*.' entry with a log line nobody reads. That combination would have produced an enforced allowlist silently missing a host the tenant declared. RE2-safe by construction - a negated character class, no lookahead - because one pattern Go cannot compile makes the CLI validate nothing at all."
           }
@@ -581,7 +582,7 @@
       "properties": {
         "egress": {
           "$ref": "#/definitions/egressSection",
-          "description": "Outbound network posture for the slice. Enforced: the platform resolves the declared hosts and renders them into this slice's egress rules on deploy. Private RFC-1918, link-local and CGNAT ranges are blocked in both modes, by a rule the cluster applies."
+          "description": "Outbound network posture for the slice, enforced twice from one resolution: the network rule the cluster applies to the slice, and the slice's own runtime, which judges every connection a function makes against the same set. A slice with no `egress` block is open to any public host on every port. A block that names `hosts` without a `mode` is an allowlist of exactly those hosts. In both modes both enforcers refuse the private ranges (RFC-1918, link-local, CGNAT, loopback), and a declared host that resolves inside the platform is never granted. A bare host in `hosts` admits every port on it; there is no default port. Hostnames are resolved to addresses when the list is applied and when it is refreshed."
         },
         "domains": {
           "type": "array",
