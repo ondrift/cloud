@@ -86,8 +86,8 @@ type Compiled struct {
 	Environments []string
 	// Environment is the one this compile is for, or "" for the default slice.
 	Environment string
-	// Domains is how many custom domains the file declares.
-	Domains int
+	// Domains is how many custom domains the file declares, and WildcardDomains how many of them are wildcards.
+	Domains, WildcardDomains int
 	// Addresses maps each booking key to the address the plan prints it under
 	// ("post:rpc" → "function POST /rpc").
 	Addresses map[string]string
@@ -964,16 +964,18 @@ func (c *compiler) compileEdge(edges []dfEdge) {
 
 	if len(e.Domains) > 0 {
 		var ds []any
+		wild := 0
 		for i, d := range e.Domains {
 			c.at(fmt.Sprintf("/edge/domains/%d", i), d.DefRange, fmt.Sprintf("domain %q", d.Host))
 			n := map[string]any{"host": d.Host}
 			if w, ok := c.ev.boolean(d.Wildcard, "domain: wildcard"); ok && w {
 				n["wildcard"] = true
+				wild++
 			}
 			ds = append(ds, n)
 		}
 		out["domains"] = ds
-		c.out.Domains = len(e.Domains)
+		c.out.Domains, c.out.WildcardDomains = len(e.Domains), wild
 	}
 
 	// edge.rate_limit and limits.requests_per_minute are ONE field of the
@@ -1171,7 +1173,7 @@ func (c *compiler) compileLimits(f *dfFile) {
 
 	c.out.PricedShape, c.out.FreeShape, c.out.Shape = priced, free, priced
 	if !c.ev.diags.HasErrors() {
-		c.out.FreeMisfit = freeEnvelopeViolation(free, c.out.Domains)
+		c.out.FreeMisfit = freeEnvelopeViolation(free, c.out.Domains, c.out.WildcardDomains)
 		// The second pass's own refusals were dropped above, and one of them is a
 		// fact about the free reading rather than a fault in the file: more
 		// scheduled functions than the free slice allows jobs for. That is a shape

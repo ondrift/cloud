@@ -69,6 +69,9 @@ var freeSets = struct {
 
 const bytesPerMiB = 1024 * 1024
 
+// maxFreeDomains is how many custom domains the free slice grants: one exact host (the platform's tier.MaxFreeDomains).
+const maxFreeDomains = 1
+
 // freeLimit is one scalar the preset pins, by the name the Driftfile writes it
 // under and the reader that finds it on a shape.
 type freeLimit struct {
@@ -101,9 +104,9 @@ var freeLimits = []freeLimit{
 }
 
 // freeEnvelopeViolation names the first bound a shape crosses, or nil when it
-// is the free shape. domains is how many custom domains the file declares:
-// the free slice grants none.
-func freeEnvelopeViolation(c SliceConfig, domains int) error {
+// is the free shape. domains is how many custom domains the file declares, and
+// wildcards how many of them are wildcards: the free slice grants one exact host.
+func freeEnvelopeViolation(c SliceConfig, domains, wildcards int) error {
 	free := freePreset
 	for _, l := range freeLimits {
 		v, grant := *l.at(&c), *l.at(&free)
@@ -167,8 +170,11 @@ func freeEnvelopeViolation(c SliceConfig, domains int) error {
 		}
 	}
 
-	if domains > 0 {
-		return fmt.Errorf("the file declares %d custom domain(s), and the free slice grants none", domains)
+	if domains > maxFreeDomains {
+		return fmt.Errorf("the file declares %d custom domains, and the free slice grants %d", domains, maxFreeDomains)
+	}
+	if wildcards > 0 {
+		return fmt.Errorf("the file declares a wildcard custom domain, and the free slice grants exact hosts only")
 	}
 	return nil
 }
