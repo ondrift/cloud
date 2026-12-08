@@ -633,6 +633,35 @@ func TestCompile_FreeFitIsHeldToTheFreeEnvelope(t *testing.T) {
 	}
 }
 
+// A free slice grants one exact custom domain: a file that declares one stays the free
+// shape, and a second domain or a wildcard is a shape the free slice cannot hold.
+func TestCompile_AFreeSliceGrantsOneExactCustomDomain(t *testing.T) {
+	withRealSchema(t)
+	base := "slice \"demo\" {}\n" +
+		"atomic {\n  backend \"api\" {\n    function \"GET /a\" {\n      handler = \"A\"\n      memory = \"16MiB\"\n    }\n  }\n}\n"
+	for _, tc := range []struct {
+		name, edge, want string
+		fits             bool
+	}{
+		{"one exact host", "edge {\n  domain \"shop.example.com\" {}\n}\n", "", true},
+		{"two hosts", "edge {\n  domain \"shop.example.com\" {}\n  domain \"www.example.com\" {}\n}\n", "2 custom domains", false},
+		{"a wildcard", "edge {\n  domain \"shop.example.com\" {\n    wildcard = true\n  }\n}\n", "wildcard", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := CompileDriftfile(writeDriftfile(t, base+tc.edge, "atomic/api/"))
+			if err != nil {
+				t.Fatalf("a file with %s was refused: %v", tc.name, err)
+			}
+			if c.FitsFree != tc.fits {
+				t.Fatalf("FitsFree %v, FreeMisfit %v, want FitsFree %v", c.FitsFree, c.FreeMisfit, tc.fits)
+			}
+			if !tc.fits && (c.FreeMisfit == nil || !strings.Contains(c.FreeMisfit.Error(), tc.want)) {
+				t.Fatalf("FreeMisfit %v, want a misfit naming %q", c.FreeMisfit, tc.want)
+			}
+		})
+	}
+}
+
 // The billing key is gone from the slice block and from an environment block:
 // a file that still sets it is refused, with the sentence saying to delete it.
 func TestCompile_TheBillingKeyIsRefused(t *testing.T) {
