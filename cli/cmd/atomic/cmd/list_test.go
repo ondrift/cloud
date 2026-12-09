@@ -1,9 +1,80 @@
 package atomic_cmd
 
 import (
+	"io"
 	"net/http"
+	"os"
+	"strings"
 	"testing"
 )
+
+// printed runs fn and returns what it wrote to standard output.
+func printed(t *testing.T, fn func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := os.Stdout
+	os.Stdout = w
+	done := make(chan string)
+	go func() {
+		raw, _ := io.ReadAll(r)
+		done <- string(raw)
+	}()
+	fn()
+	os.Stdout = prev
+	w.Close()
+	return <-done
+}
+
+// A function a flow serves is listed as a flow where a function of code is listed
+// by its language: it is a Node function underneath, and what a person asks of the
+// list is what serves each one.
+func TestList_NamesAFlowAsAFlow(t *testing.T) {
+	withAPI(t, http.StatusOK, `[
+		{"_id":"atomic-1","function_name":"orders","method":"post","language":"node","kind":"flow","flow":{"steps":4,"format":1},"created_at":"2026-12-01"},
+		{"_id":"atomic-2","function_name":"rpc","method":"post","language":"node","created_at":"2026-12-01"}
+	]`)
+
+	var err error
+	out := printed(t, func() {
+		cmd := List()
+		cmd.SetArgs(nil)
+		err = cmd.Execute()
+	})
+	if err != nil {
+		t.Fatalf("drift atomic list: %v", err)
+	}
+
+	var orders, rpc string
+	for _, line := range strings.Split(out, "\n") {
+		switch {
+		case strings.Contains(line, "orders"):
+			orders = line
+		case strings.Contains(line, "rpc"):
+			rpc = line
+		}
+	}
+	if !strings.Contains(orders, "flow") || strings.Contains(orders, "node") {
+		t.Errorf("the flow is listed as %q, want its language column to say flow", orders)
+	}
+	if !strings.Contains(rpc, "node") || strings.Contains(rpc, "flow") {
+		t.Errorf("the function of code is listed as %q, want its language column to say node", rpc)
+	}
+}
+
+// The control: nothing is renamed that is not a flow, whatever its language.
+func TestLangOrDefault_OnlyAFlowIsListedAsAFlow(t *testing.T) {
+	flow := atomicRecord{FunctionName: "orders", Method: "post", Language: "node", Kind: "flow"}
+	if got := langOrDefault(flow); got != "flow" {
+		t.Errorf("a flow is listed as %q", got)
+	}
+	code := atomicRecord{FunctionName: "rpc", Method: "post", Language: "node"}
+	if got := langOrDefault(code); got != "node" {
+		t.Errorf("code is listed as %q", got)
+	}
+}
 
 // A RESERVED slot is one the slice was sold and nothing has been deployed into
 // yet. It carries a route and a method and no function name, because the name is

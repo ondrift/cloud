@@ -49,6 +49,7 @@ func FunctionSpecs(m *Manifest) []atomic_cmd.FunctionSpec {
 		specs = append(specs, atomic_cmd.FunctionSpec{
 			Name:       fn.Str("name"),
 			Handler:    fn.Str("handler"),
+			Flow:       fn.Str("flow"),
 			Backend:    fn.Str("backend"),
 			Dir:        entryDir(m, fn),
 			Auth:       fn.Str("auth"),
@@ -97,10 +98,13 @@ func AtomicSpecs(m *Manifest) []atomic_cmd.FunctionSpec {
 }
 
 // entryDir is the absolute source directory of one Function or Worker entry: its
-// own `dir` when it declares one, its backend's otherwise.
+// own `dir` when it declares one, its backend's otherwise. A flow has no source, and
+// its Dir is the Driftfile's own folder, which the path of its file is relative to.
 func entryDir(m *Manifest, entry Node) string {
 	dir := entry.Str("dir")
-	if dir == "" {
+	if entry.Str("flow") != "" {
+		dir = m.ResolvePath(".")
+	} else if dir == "" {
 		dir = atomic_cmd.BackendDir(m.ResolvePath("atomic"), entry.Str("backend"))
 	} else {
 		dir = m.ResolvePath(dir)
@@ -252,7 +256,8 @@ func FunctionSpecsInDir(dir string) ([]atomic_cmd.FunctionSpec, error) {
 
 	var out []atomic_cmd.FunctionSpec
 	for _, s := range AtomicSpecs(m) {
-		if s.Dir == want {
+		// A flow has no folder to run: its Dir is the Driftfile's own.
+		if s.Dir == want && !s.IsFlow() {
 			out = append(out, s)
 		}
 	}

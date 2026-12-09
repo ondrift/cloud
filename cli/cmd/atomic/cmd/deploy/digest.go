@@ -251,6 +251,12 @@ func DeclarationDigest(spec FunctionSpec) string {
 	if spec.IsConcurrent() {
 		fmt.Fprintf(h, "concurrent\x00true\x00")
 	}
+	// The file a flow is read from is part of what it tells the operator: the copy
+	// a snapshot keeps is named by it. Written only for a flow, so every digest of
+	// a function that is code is what it was before flows existed.
+	if spec.Flow != "" {
+		fmt.Fprintf(h, "flow\x00%s\x00", spec.Flow)
+	}
 	// A queue Function's tuning is part of what its trigger is, so changing it
 	// redeploys the Function; left out, nothing is written and every digest taken
 	// before these existed stays what it was.
@@ -312,6 +318,12 @@ type deployedAtomic struct {
 	FunctionName string `json:"function_name"`
 	Method       string `json:"method"`
 	Digest       string `json:"digest"`
+	// Kind is "flow" for a function whose program is a flow file, and Flow says
+	// what the flow is. Both are absent from a function that is code.
+	Kind string `json:"kind"`
+	Flow *struct {
+		Steps int `json:"steps"`
+	} `json:"flow"`
 }
 
 // deployedKey is the identity a deployed record is filed under in the digest
@@ -340,6 +352,10 @@ type DeployedFunction struct {
 	Name   string
 	Method string
 	Digest string
+	// Kind is "flow" when a flow file serves the function and empty when code does,
+	// and FlowSteps is how many steps the deployed flow has.
+	Kind      string
+	FlowSteps int
 }
 
 // DeployedFunctions returns every function deployed on the active slice.
@@ -373,12 +389,17 @@ func DeployedFunctions() ([]DeployedFunction, error) {
 		if r.FunctionName == "" {
 			continue // a pre-warmed slot holding nothing
 		}
-		out = append(out, DeployedFunction{
+		fn := DeployedFunction{
 			Key:    deployedKey(r.Method, r.FunctionName),
 			Name:   r.FunctionName,
 			Method: r.Method,
 			Digest: r.Digest,
-		})
+			Kind:   r.Kind,
+		}
+		if r.Flow != nil {
+			fn.FlowSteps = r.Flow.Steps
+		}
+		out = append(out, fn)
 	}
 	return out, nil
 }

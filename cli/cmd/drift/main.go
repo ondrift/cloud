@@ -14,6 +14,7 @@ import (
 	deed "github.com/ondrift/cloud/cli/cmd/deed"
 	doctor "github.com/ondrift/cloud/cli/cmd/doctor"
 	file "github.com/ondrift/cloud/cli/cmd/file"
+	flow "github.com/ondrift/cloud/cli/cmd/flow"
 	migrate "github.com/ondrift/cloud/cli/cmd/migrate"
 	portal "github.com/ondrift/cloud/cli/cmd/portal"
 	project "github.com/ondrift/cloud/cli/cmd/project"
@@ -172,6 +173,9 @@ func newRootCmd(shownVersion string) *cobra.Command {
 
 		// Atomic functions
 		atomic.GetCmd(),
+
+		// Flows (functions built from steps)
+		flow.GetCmd(),
 
 		// Canvas (static sites)
 		canvas.GetCmd(),

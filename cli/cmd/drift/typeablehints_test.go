@@ -54,6 +54,8 @@ var typeableHints = map[string][]string{
 	"the refused-token sentence (DRIFT-1019)":    {common.TokenRefusedMessage},
 	// What a machine with no copy of the Driftfile format is told to run (DRIFT-1008).
 	"the no-schema refusal (DRIFT-1008)": {project.ErrNoSchema.Error()},
+	// The same for a machine with no copy of the flow format (DRIFT-1024).
+	"the no-flow-schema refusal (DRIFT-1024)": {project.ErrNoFlowSchema.Error()},
 	// What a compiled function booked under the floor is told to run (DRIFT-1010).
 	"the compiled-floor refusal (DRIFT-1010)": {project.FloorRefusal("16MB", []string{"  get:ping booked 8MiB, in go"}).Error()},
 	// What a slice that never provisioned is told to run: the sentence that quotes

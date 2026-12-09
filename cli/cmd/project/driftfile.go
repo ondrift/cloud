@@ -236,6 +236,7 @@ type dfFunction struct {
 	Label      string         `hcl:"trigger,label"`
 	LabelRange hcl.Range      `hcl:"trigger,label_range"`
 	Handler    hcl.Expression `hcl:"handler,optional"`
+	Flow       hcl.Expression `hcl:"flow,optional"`
 	Response   hcl.Expression `hcl:"response,optional"`
 	Concurrent hcl.Expression `hcl:"concurrent,optional"`
 	Stream     hcl.Expression `hcl:"stream,optional"`

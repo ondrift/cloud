@@ -161,6 +161,27 @@
       "meaning": "A function's new version failed its start check, so it was never deployed and the previous one is still running.",
       "remedy": "The lines above are the new version's own failure, and the line after them names what is still serving. Read the failure, fix the function, and run `drift apply` again; nothing was left half-deployed in the meantime.",
       "command": "drift apply"
+    },
+    {
+      "code": "DRIFT-1024",
+      "key": "no-flow-schema",
+      "meaning": "This machine has no copy of the flow format, so a flow file cannot be checked.",
+      "remedy": "The platform defines the format of a flow file and the CLI caches it on first contact, beside the Driftfile's. Run any online command once, `drift account login` or `drift slice list`, and it is cached at ~/.drift/flow.schema.json. If the machine has none after a command that reached the platform, the platform you use does not serve flows yet, and a project that declares one cannot be checked until it does.",
+      "command": "drift slice list"
+    },
+    {
+      "code": "DRIFT-1025",
+      "key": "flow-invalid",
+      "meaning": "A flow file is not valid.",
+      "remedy": "The message names each step and what is wrong with it. `drift flow check` reports every problem it can find in one file at once, which is faster than fixing them one apply at a time. A warning does not stop a deploy; an error does.",
+      "command": "drift flow check"
+    },
+    {
+      "code": "DRIFT-1026",
+      "key": "flow-runtime-unsupported",
+      "meaning": "The slice runs an older platform version that cannot run flows, so nothing was changed.",
+      "remedy": "A flow needs a slice on the platform version that introduced flows, and this slice has not been moved to it. Nothing was deployed, tested or changed, and a project that declares no flow is not affected. Run the command again once the platform has moved the slice to the newer version. No command moves it, so none is named here.",
+      "command": ""
     }
   ]
 }

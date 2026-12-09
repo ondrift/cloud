@@ -49,6 +49,12 @@ type FuncArtifact struct {
 	// the runtime cannot produce and the client must supply.
 	SourceModule string
 	EntryFunc    string
+	// Kind is "flow" for a function whose program is a flow file: SourcePath is
+	// then a tar.gz holding exactly flow.json, UserSourcePath one holding exactly
+	// flows/<name>.flow.json, and FlowFormat is the file's own `v`. Empty is code,
+	// and a function that is code is sent no flow key at all.
+	Kind       string
+	FlowFormat int
 }
 
 // SlotSink consumes a built function: the operator upload, or a test's stand-in.

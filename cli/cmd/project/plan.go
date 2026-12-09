@@ -255,8 +255,12 @@ type planState struct {
 
 	deployed    map[string]string // deployed key → digest; present = deployed
 	deployedErr error
-	local       map[string]string // booking key → the digest this file would deploy
-	buildErr    error
+	// deployedKind is what serves each deployed function: "flow" or "" for code.
+	deployedKind map[string]string
+	local        map[string]string // booking key → the digest this file would deploy
+	buildErr     error
+	// flows is each flow function the file declares, by booking key (planflow.go).
+	flows map[string]*planFlow
 
 	sites       []liveCanvasSite
 	sitesErr    error
@@ -338,6 +342,8 @@ func gatherPlan(c *Compiled, declinedFree bool) (*planState, error) {
 			}
 		}
 	}
+	// A flow is not built, so what the build cannot read says nothing of it.
+	p.readFlows(specs)
 
 	live, err := FetchLiveSlice(m.Name())
 	if err != nil {
@@ -373,8 +379,10 @@ func gatherPlan(c *Compiled, declinedFree bool) (*planState, error) {
 		p.deployedErr = ferr
 	} else {
 		p.deployed = map[string]string{}
+		p.deployedKind = map[string]string{}
 		for _, f := range fns {
 			p.deployed[f.Key] = f.Digest
+			p.deployedKind[f.Key] = f.Kind
 		}
 	}
 
@@ -425,6 +433,7 @@ func gatherPlan(c *Compiled, declinedFree bool) (*planState, error) {
 	p.channels, p.channelsErr = fetchClientChannels(m)
 	p.collections = fetchSeededCollections(m)
 	p.cache = fetchDeclaredCache(m)
+	p.checkFlows()
 
 	newPrice()
 	if !liveIsFree(live) {
@@ -664,12 +673,18 @@ func (p *planState) diff() *planDiff {
 		h, inLive := have[key]
 		addr := addressOf(c, key)
 		deployedDigest, deployed := p.deployed[deployedKeyOf(key)]
+		// A function only the slice holds is named as what it is: a flow says so.
+		deployedWhat := "code"
+		if !inFile && p.deployedKind[deployedKeyOf(key)] == "flow" {
+			addr = "flow " + strings.TrimPrefix(addr, "function ")
+			deployedWhat = "flow"
+		}
 		if inFile != inLive || w.MemoryBytes != h.MemoryBytes {
 			d.shapeChanged = true
 		}
 		switch {
 		case inFile && !inLive:
-			d.add("+", addr, "books %s, and deploys", sizeLabel(w.MemoryBytes))
+			d.add("+", addr, "books %s, and deploys%s", sizeLabel(w.MemoryBytes), p.flowStepsNote(key))
 		case !inFile && inLive:
 			d.removes = append(d.removes, addr)
 			switch {
@@ -677,7 +692,7 @@ func (p *planState) diff() *planDiff {
 				d.add("-", addr, "booking removed (whether code is deployed in it is unknown: %v)", p.deployedErr)
 				d.noteUnread(addr, "code", p.deployedErr)
 			case deployed:
-				d.add("-", addr, "deployed code, triggers and history are deleted")
+				d.add("-", addr, "deployed %s, triggers and history are deleted", deployedWhat)
 			default:
 				d.add("-", addr, "booking removed (nothing is deployed in it)")
 			}
@@ -699,6 +714,7 @@ func (p *planState) diff() *planDiff {
 				d.add(" ", addr, "%s", code)
 			}
 		}
+		p.addFlowCheck(d, key, addr)
 	}
 
 	// Storage: databases, collections, buckets, queues.
@@ -811,6 +827,9 @@ var errBuildCannotRead = errors.New("the build cannot read it here")
 // deployed, by the same digest the deploy skips unchanged work with. A slot
 // whose code it could not compare is recorded on d as unread.
 func (p *planState) codeStatus(d *planDiff, addr, key string, deployed bool, digest string) (string, bool) {
+	if fl, isFlow := p.flows[key]; isFlow {
+		return p.flowStatus(d, addr, fl, deployed, digest)
+	}
 	local, known := p.local[key]
 	switch {
 	case p.deployedErr != nil:
