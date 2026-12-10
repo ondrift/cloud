@@ -69,7 +69,8 @@ func declaredRoute(funcMethod, name, queue string, isQueue bool) bool {
 				continue
 			}
 			for _, p := range el.Body.Blocks {
-				if p.Type == "function" && len(p.Labels) == 1 && strings.EqualFold(p.Labels[0], want) {
+				// A flow block holds the same slot a function block does.
+				if (p.Type == "function" || p.Type == "flow") && len(p.Labels) == 1 && strings.EqualFold(p.Labels[0], want) {
 					return true
 				}
 			}

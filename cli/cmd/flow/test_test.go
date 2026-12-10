@@ -19,26 +19,26 @@ const testProject = `slice "shop" {}
 atomic {
   backend "default" {
     dir = "atomic"
-    function "POST /orders" {
-      flow    = "flows/orders.flow.json"
+    flow "POST /orders" {
+      file    = "flows/orders.flow.json"
       memory  = "16MiB"
       secrets = ["STRIPE_KEY"]
       env     = { REGION = "eu" }
     }
-    function "GET /lookup" {
-      flow   = "flows/lookup.flow.json"
+    flow "GET /lookup" {
+      file   = "flows/lookup.flow.json"
       memory = "16MiB"
     }
-    function "POST /contact" {
-      flow   = "flows/contact.flow.json"
+    flow "POST /contact" {
+      file   = "flows/contact.flow.json"
       memory = "16MiB"
     }
-    function "QUEUE jobs" {
-      flow   = "flows/jobs.flow.json"
+    flow "QUEUE jobs" {
+      file   = "flows/jobs.flow.json"
       memory = "16MiB"
     }
-    function "POST /nightly" {
-      flow   = "flows/nightly.flow.json"
+    flow "POST /nightly" {
+      file   = "flows/nightly.flow.json"
       memory = "16MiB"
       cron   = "30 3 * * *"
     }
@@ -299,7 +299,7 @@ func TestTest_AFunctionThatIsNotAFlowOrIsNotThereIsSaid(t *testing.T) {
 func TestTest_ANameThatFitsTwoFunctionsAsksWhichWithMethod(t *testing.T) {
 	dir, p := aProject(t)
 	write(t, filepath.Join(dir, "Driftfile"), strings.Replace(testProject, `    function "GET /hello" {`,
-		"    function \"GET /orders\" {\n      flow   = \"flows/lookup.flow.json\"\n      memory = \"16MiB\"\n    }\n    function \"GET /hello\" {", 1))
+		"    flow \"GET /orders\" {\n      file   = \"flows/lookup.flow.json\"\n      memory = \"16MiB\"\n    }\n    function \"GET /hello\" {", 1))
 
 	_, _, err := run(t, "", "test", "orders")
 	if err == nil || !strings.Contains(err.Error(), "more than one flow (get:orders, post:orders)") || !strings.Contains(err.Error(), "--method") {

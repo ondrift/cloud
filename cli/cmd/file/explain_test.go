@@ -57,6 +57,40 @@ func TestExplain_ABlock(t *testing.T) {
 	}
 }
 
+// A flow is a block of its own, beside the function block: the backend lists it, and it
+// prints the file it needs and none of what builds or guards code.
+func TestExplain_AFlowBlock(t *testing.T) {
+	backend, err := explainOut(t, "atomic.backend")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`function "trigger" {}`, `flow "trigger" {}`, `worker "name" {}`} {
+		if !strings.Contains(backend, want) {
+			t.Errorf("explain atomic.backend does not list %q:\n%s", want, backend)
+		}
+	}
+
+	out, err := explainOut(t, "atomic.backend.flow")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`BLOCK:  flow "trigger" {}`, "inside atomic.backend",
+		"file = string   -required-",
+		`memory = size ("32MiB": whole KiB, MiB or GiB)   -required-`,
+		"cron = string\n", "secrets = list of string\n", "BLOCKS:", `alert "name" {}`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("explain atomic.backend.flow does not print %q:\n%s", want, out)
+		}
+	}
+	for _, not := range []string{"handler = ", "dir = ", "response = ", "stream = ", "concurrent = ", "auth {}"} {
+		if strings.Contains(out, not) {
+			t.Errorf("explain atomic.backend.flow prints %q, which a flow does not take:\n%s", not, out)
+		}
+	}
+}
+
 // An attribute prints its type, where it sits, and its whole description.
 func TestExplain_AnAttribute(t *testing.T) {
 	out, err := explainOut(t, "atomic.backend.function.memory")

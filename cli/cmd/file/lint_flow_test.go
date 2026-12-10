@@ -30,7 +30,7 @@ func withFlowFormat(t *testing.T) {
 // lintFlowDoc is a flow started by a web request that answers POST.
 const lintFlowDoc = `{"v":1,"nodes":[{"id":"t","type":"t.http","name":"A web request arrives","cfg":{"method":"POST","suffix":"","who":"anyone","fields":[]}}],"edges":[]}`
 
-// lintFlowFixture writes a project of one flow function labelled as asked, with an
+// lintFlowFixture writes a project of one flow block labelled as asked, with an
 // atomic folder beside it so lint takes the path that builds the code of a project.
 func lintFlowFixture(t *testing.T, label string) string {
 	t.Helper()
@@ -41,8 +41,8 @@ func lintFlowFixture(t *testing.T, label string) string {
 	if err := os.MkdirAll(filepath.Join(dir, "flows"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	driftfile := "slice \"lintflow\" {}\natomic {\n  backend \"default\" {\n    function \"" + label + "\" {\n" +
-		"      flow   = \"flows/orders.flow.json\"\n      memory = \"16MiB\"\n    }\n  }\n}\n"
+	driftfile := "slice \"lintflow\" {}\natomic {\n  backend \"default\" {\n    flow \"" + label + "\" {\n" +
+		"      file   = \"flows/orders.flow.json\"\n      memory = \"16MiB\"\n    }\n  }\n}\n"
 	if err := os.WriteFile(filepath.Join(dir, "Driftfile"), []byte(driftfile), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestLint_AFlowThatDisagreesWithItsFunctionIsRefusedNamingBothSides(t *testi
 	if err == nil {
 		t.Fatal("a function labelled GET over a flow that answers POST was linted clean")
 	}
-	for _, want := range []string{`function "GET /orders"`, "flows/orders.flow.json", "POST", "GET"} {
+	for _, want := range []string{`flow "GET /orders"`, "flows/orders.flow.json", "POST", "GET"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("lint does not say %q:\n%v", want, err)
 		}

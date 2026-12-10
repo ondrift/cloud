@@ -177,12 +177,12 @@ const flowsDriftfile = `slice "shop" {}
 
 atomic {
   backend "default" {
-    function "POST /orders" {
-      flow   = "flows/orders.flow.json"
+    flow "POST /orders" {
+      file   = "flows/orders.flow.json"
       memory = "16MiB"
     }
-    function "QUEUE jobs" {
-      flow   = "flows/jobs.flow.json"
+    flow "QUEUE jobs" {
+      file   = "flows/jobs.flow.json"
       memory = "16MiB"
     }
   }
@@ -310,7 +310,7 @@ func TestApply_ShipsAFlowAsAFlowAndLeavesItWhenNothingChanged(t *testing.T) {
 
 	// The declaration alone, with the file as it was, ships it again.
 	editFile(t, "Driftfile", func(s string) string {
-		return strings.Replace(s, `flow   = "flows/orders.flow.json"`, `flow   = "flows/orders.flow.json"`+"\n      env    = { REGION = \"eu\" }", 1)
+		return strings.Replace(s, `file   = "flows/orders.flow.json"`, `file   = "flows/orders.flow.json"`+"\n      env    = { REGION = \"eu\" }", 1)
 	})
 	if _, err := applyFlows(t); err != nil {
 		t.Fatalf("the apply after the declaration changed: %v", err)
@@ -369,8 +369,8 @@ atomic {
       handler = "GetHello"
       memory  = "32MiB"
     }
-    function "POST /orders" {
-      flow   = "flows/orders.flow.json"
+    flow "POST /orders" {
+      file   = "flows/orders.flow.json"
       memory = "16MiB"
     }
   }
@@ -450,11 +450,11 @@ func TestApply_TheFlowsAfterARefusedOneAreNamedAsNotAttempted(t *testing.T) {
 
 // A code function that fails leaves the flows unattempted, and they are named.
 func TestApply_ARefusedFunctionLeavesTheFlowsUnattempted(t *testing.T) {
-	driftfile := strings.Replace(flowsDriftfile, `    function "POST /orders" {`, `    function "GET /hello" {
+	driftfile := strings.Replace(flowsDriftfile, `    flow "POST /orders" {`, `    function "GET /hello" {
       handler = "GetHello"
       memory  = "32MiB"
     }
-    function "POST /orders" {`, 1)
+    flow "POST /orders" {`, 1)
 	slice := flowsProject(t, driftfile, map[string]string{"atomic/hello.js": helloHandler})
 	slice.refuseDeploy = func(n int, meta map[string]any) (int, string) {
 		if meta["name"] == "hello" {
@@ -555,8 +555,8 @@ func TestPlan_AFlowTheFileNoLongerDeclaresIsARemovalNamedAsAFlow(t *testing.T) {
 	if _, err := applyFlows(t); err != nil {
 		t.Fatal(err)
 	}
-	const queueFlow = `    function "QUEUE jobs" {
-      flow   = "flows/jobs.flow.json"
+	const queueFlow = `    flow "QUEUE jobs" {
+      file   = "flows/jobs.flow.json"
       memory = "16MiB"
     }
 `
@@ -621,8 +621,8 @@ func TestApply_ARemovedFlowIsAgreedToByTheAddressThePlanPrints(t *testing.T) {
 		t.Fatal(err)
 	}
 	editFile(t, "Driftfile", func(s string) string {
-		return strings.Replace(s, `    function "QUEUE jobs" {
-      flow   = "flows/jobs.flow.json"
+		return strings.Replace(s, `    flow "QUEUE jobs" {
+      file   = "flows/jobs.flow.json"
       memory = "16MiB"
     }
 `, "", 1)
@@ -640,8 +640,8 @@ func TestApply_ARemovedFlowIsAgreedToByTheAddressThePlanPrints(t *testing.T) {
 // A plan asks the platform whether a flow that would deploy could be, with the
 // declaration of the function it is, and asks nothing about one that is as deployed.
 func TestPlan_AsksThePlatformAboutEachFlowThatWouldDeploy(t *testing.T) {
-	driftfile := strings.Replace(flowsDriftfile, `      flow   = "flows/orders.flow.json"`,
-		`      flow   = "flows/orders.flow.json"`+"\n      secrets = [\"STRIPE_KEY\"]\n      env     = { REGION = \"eu\" }", 1)
+	driftfile := strings.Replace(flowsDriftfile, `      file   = "flows/orders.flow.json"`,
+		`      file   = "flows/orders.flow.json"`+"\n      secrets = [\"STRIPE_KEY\"]\n      env     = { REGION = \"eu\" }", 1)
 	driftfile = strings.Replace(driftfile, "backbone {",
 		"backbone {\n  nosql \"orders\" {\n    size = \"8MiB\"\n  }\n  secret \"STRIPE_KEY\" {\n    value = env(\"STRIPE_KEY\")\n  }\n", 1)
 	t.Setenv("STRIPE_KEY", "sk-test")

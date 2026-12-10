@@ -158,22 +158,22 @@ var formatDocs = map[string]formatDoc{
 	"slice.limits.vault_entries":        {typ: tNumber, doc: "Deed Vault entries one identity may hold."},
 	"slice.limits.pocket_record_size":   {typ: tSize, doc: "Largest record a Deed Pocket accepts."},
 
-	"atomic": {doc: "The Atomic pillar: every backend the slice runs, and the functions and workers each one " +
+	"atomic": {doc: "The Atomic pillar: every backend the slice runs, and the functions, flows and workers each one " +
 		"declares. A slice has one atomic block; a file without one runs no Atomic code."},
 	"atomic.backend": {doc: "A folder of one language's source and its one dependency manifest. \"default\" is " +
 		"./atomic itself; any other name is ./atomic/<name>. Each function and worker is declared inside the " +
-		"backend its handler lives in."},
+		"backend its handler lives in. A flow has no handler, so it is declared inside any backend, and a " +
+		"backend that holds only flows needs no folder."},
 	"atomic.backend.dir": {typ: tString, doc: "The backend's folder, relative to the Driftfile, when it is not the default one."},
 	"atomic.backend.function": {doc: "A Function answers one call with one result. It is labelled with its trigger: an HTTP " +
 		"method and route, \"POST /rpc\", or QUEUE and the queue it drains, \"QUEUE orders\". Its booking key is " +
 		"the method and route, unique across the slice."},
 	"atomic.backend.function.handler": {typ: tString, doc: "The callable in the backend's source that " +
-		"serves it: `PostRPC`, `handle_order`, `createBoard`. A function names this or a flow, and exactly one."},
-	"atomic.backend.function.flow": {typ: tString, doc: "A flow file in place of a handler: the path, relative to the " +
-		"Driftfile, of a function built from steps, such as `flows/orders.flow.json`. The platform runs it, so a " +
-		"flow has no handler, no folder, and none of dir, stream, response and auth: the flow's own first step says " +
-		"how it is started, the label must agree with it, and the function declares every secret and variable the " +
-		"flow reads. `drift flow new` writes one, and `drift flow check` checks it."},
+		"serves it: `PostRPC`, `handle_order`, `createBoard`. A function names this and nothing else: a function " +
+		"built from steps is a flow block."},
+	"atomic.backend.function.flow": {typ: tString, doc: "Deprecated: write a flow block, which takes `file` where this " +
+		"took `flow`. The path, relative to the Driftfile, of a flow file named in place of a handler, such as " +
+		"`flows/orders.flow.json`. It still declares the same flow, and says once that it is deprecated."},
 	"atomic.backend.function.memory": {typ: tSize, required: true, doc: "The memory it books, from 8MiB to 256MiB (16MiB in " +
 		"a compiled language). It is the function's own pool and what it is billed at; `drift size` rewrites it " +
 		"from what the slice measured."},
@@ -209,6 +209,38 @@ var formatDocs = map[string]formatDoc{
 	"atomic.backend.function.auth": {doc: "An API key gate: the function answers only a caller presenting the key."},
 	"atomic.backend.function.auth.api_key": {typ: tRef, required: true, doc: "The environment variable the key is read " +
 		"from. Written env(\"NAME\") and nothing else, so the file never holds the key."},
+	"atomic.backend.flow": {doc: "A Flow is a function built from steps instead of code: a file of flows/ that one step " +
+		"starts and the steps after it carry out. It is labelled with its trigger exactly as a function is, an HTTP " +
+		"method and route, \"POST /orders\", or QUEUE and the queue it drains, \"QUEUE orders\", and the label must " +
+		"agree with the step that starts the flow. The platform runs it, so a flow has no handler, no folder, and none " +
+		"of dir, stream, response, concurrent and auth. Its booking key is the method and route, unique across the " +
+		"slice, as a function's is. `drift flow new` writes one, and `drift flow check` checks it."},
+	"atomic.backend.flow.file": {typ: tString, required: true, doc: "The flow's file: its path, relative to the " +
+		"Driftfile, a file of flows/ such as `flows/orders.flow.json`. The file's first step says how the flow is " +
+		"started, and the flow declares every secret and variable the file reads."},
+	"atomic.backend.flow.memory": {typ: tSize, required: true, doc: "The memory it books, from 8MiB to 256MiB. It is " +
+		"the flow's own pool and what it is billed at; `drift size` rewrites it from what the slice measured."},
+	"atomic.backend.flow.cron": {typ: tString, doc: "A five-field cron expression, for a flow whose first step is a " +
+		"schedule and equal to the step's own. A flow started any other way takes none."},
+	"atomic.backend.flow.poll": {typ: tString, doc: `How often the slice looks in the queue this flow drains, as a duration ` +
+		`from "50ms" to "60s". Only on a flow labelled QUEUE. Left out, every 500ms.`},
+	"atomic.backend.flow.max_retries": {typ: tNumber, doc: "How many times a message that makes this flow fail is delivered " +
+		"again before it is parked in the dead-letter queue, from 1 to 100. Only on a flow labelled QUEUE. Left out, 3."},
+	"atomic.backend.flow.env": {typ: tMap, doc: "Plain configuration injected into its environment, and every variable " +
+		"the file reads. Not for credentials: those are secret blocks, named in `secrets`."},
+	"atomic.backend.flow.secrets": {typ: tList, doc: "The secrets this flow may read, and every secret the file reads. " +
+		"One the list does not name is unreachable from it, though the slice holds it."},
+	"atomic.backend.flow.alert": {doc: "A condition the slice watches on this flow, and the webhook it tells when it " +
+		"holds. The label is its name, unique across the slice, as an alert on a function is."},
+	"atomic.backend.flow.alert.on": {typ: tString, doc: `What fires it. "errors" is the one condition: the flow failed ` +
+		`threshold times within window. Left out, "errors".`},
+	"atomic.backend.flow.alert.threshold": {typ: tNumber, doc: "How many failures within the window fire it, at least 1. " +
+		"Left out, 1."},
+	"atomic.backend.flow.alert.window": {typ: tString, doc: `The evaluation window, such as "5m" or "1h", at least ` +
+		`"1m". Left out, "5m".`},
+	"atomic.backend.flow.alert.webhook": {typ: tRef, required: true, doc: "The environment variable holding the " +
+		"http(s) URL the slice posts to when the alert fires and again when it resolves. Write-only: the URL " +
+		"carries the credential its endpoint needs, so it is never in the file or the plan."},
 	"atomic.backend.worker": {doc: "A Worker is a long-running process: the slice keeps exactly one running, starts it on " +
 		"every deploy and restarts it when it exits. Workers run Go. Its booking key is worker:<name>."},
 	"atomic.backend.worker.handler": {typ: tString, required: true, doc: "The callable it runs, " +

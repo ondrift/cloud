@@ -16,14 +16,14 @@ func driftfileAround(block string) string {
 	return "slice \"shop\" {}\n\natomic {\n  backend \"default\" {\n" + block + "\n  }\n}\n\nbackbone {\n  queue \"jobs\" {}\n}\n"
 }
 
-// functionBlock lifts the block `drift flow new` printed out of its output.
-var blockRe = regexp.MustCompile(`(?s)    function .*?\n    }\n`)
+// blockRe lifts the flow block `drift flow new` printed out of its output.
+var blockRe = regexp.MustCompile(`(?s)    flow .*?\n    }\n`)
 
 func printedBlock(t *testing.T, out string) string {
 	t.Helper()
 	block := blockRe.FindString(out)
 	if block == "" {
-		t.Fatalf("no function block was printed:\n%s", out)
+		t.Fatalf("no flow block was printed:\n%s", out)
 	}
 	return block
 }
@@ -39,13 +39,13 @@ func TestNew_WritesAValidFlowAndABlockThatCompilesWithIt(t *testing.T) {
 		label   string
 		extra   []string // what the block says besides the label and the file
 	}{
-		{"http", []string{"orders", "--trigger", "http"}, `function "POST /orders"`, nil},
-		{"http with an address", []string{"orders", "--trigger", "http", "--route", "orders/:id"}, `function "POST /orders/:id"`, nil},
-		{"http by another route", []string{"orders", "--trigger", "http", "--route", "v2/orders"}, `function "POST /v2/orders"`, nil},
-		{"form", []string{"contact", "--trigger", "form"}, `function "POST /contact"`, nil},
-		{"queue", []string{"welcome", "--trigger", "queue", "--route", "jobs"}, `function "QUEUE jobs"`, nil},
-		{"queue by the flow's name", []string{"jobs", "--trigger", "queue"}, `function "QUEUE jobs"`, nil},
-		{"cron", []string{"nightly", "--trigger", "cron"}, `function "POST /nightly"`, []string{`cron   = "0 3 * * *"`, "must agree"}},
+		{"http", []string{"orders", "--trigger", "http"}, `flow "POST /orders"`, nil},
+		{"http with an address", []string{"orders", "--trigger", "http", "--route", "orders/:id"}, `flow "POST /orders/:id"`, nil},
+		{"http by another route", []string{"orders", "--trigger", "http", "--route", "v2/orders"}, `flow "POST /v2/orders"`, nil},
+		{"form", []string{"contact", "--trigger", "form"}, `flow "POST /contact"`, nil},
+		{"queue", []string{"welcome", "--trigger", "queue", "--route", "jobs"}, `flow "QUEUE jobs"`, nil},
+		{"queue by the flow's name", []string{"jobs", "--trigger", "queue"}, `flow "QUEUE jobs"`, nil},
+		{"cron", []string{"nightly", "--trigger", "cron"}, `flow "POST /nightly"`, []string{`cron   = "0 3 * * *"`, "must agree"}},
 	} {
 		t.Run(tc.trigger, func(t *testing.T) {
 			dir := machine(t, false)
@@ -63,7 +63,7 @@ func TestNew_WritesAValidFlowAndABlockThatCompilesWithIt(t *testing.T) {
 			if problems, perr := project.FlowShapeProblems(raw); perr != nil || len(problems) > 0 {
 				t.Errorf("the flow that was written is not a valid flow: %v / %v\n%s", perr, problems, raw)
 			}
-			want := append([]string{tc.label, `flow   = "flows/` + name + `.flow.json"`, `memory = "16MiB"`,
+			want := append([]string{tc.label, `file   = "flows/` + name + `.flow.json"`, `memory = "16MiB"`,
 				"drift flow check", "drift apply"}, tc.extra...)
 			mustContain(t, out, want...)
 
@@ -97,7 +97,7 @@ func TestNew_TheRouteDefaultsToTheFlowsName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustContain(t, out, `function "POST /orders-v2"`, `flows/Orders.v2.flow.json`)
+	mustContain(t, out, `flow "POST /orders-v2"`, `flows/Orders.v2.flow.json`)
 }
 
 // What cannot make a flow, or a block, is refused before anything is written.
@@ -155,7 +155,7 @@ func TestNew_WorksOnAMachineThatHasNoFlowFormatYet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("drift flow new on a machine with no flow format: %v", err)
 	}
-	mustContain(t, out, `function "POST /orders"`)
+	mustContain(t, out, `flow "POST /orders"`)
 	if _, serr := os.Stat(filepath.Join(dir, "flows", "orders.flow.json")); serr != nil {
 		t.Errorf("no flow was written: %v", serr)
 	}
