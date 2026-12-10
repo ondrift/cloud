@@ -19,8 +19,15 @@ import (
 func GetDeleteCmd() *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{
-		Use:     "delete [username]",
-		Short:   "Delete your account and everything in it (irreversible)",
+		Use:   "delete [username]",
+		Short: "Delete your account and everything in it (irreversible)",
+		Long: `Delete your account and everything in it (irreversible).
+
+Before it asks anything, the warning says what happens to your money: a
+balance is refunded to the payments it came from, and invoices and the
+payments ledger are kept for the legal period. If a payment cannot be
+refunded, nothing is deleted and the platform's answer says how much is
+left. After a delete that refunded money, the amount is printed.`,
 		Args:    cobra.MaximumNArgs(1),
 		Example: "  drift account delete\n  drift account delete alice --yes",
 		// RunE, not Run. Every refusal here — not logged in, --yes without the
@@ -148,6 +155,9 @@ Your balance is refunded first, to the payments it came from. Credit
 Drift granted you was never paid, so it is forfeited, not refunded.
 If a payment cannot be refunded, nothing is deleted and you are told
 how much is left.
+
+Your invoices and the payments ledger are kept for the legal period, a
+closed account's entries included.
 
 There is NO undo. There is NO backup we can restore from.
 
