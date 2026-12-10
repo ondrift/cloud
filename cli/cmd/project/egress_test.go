@@ -119,6 +119,28 @@ func TestDesiredEgress_ReadsEdgeEgress(t *testing.T) {
 	}
 }
 
+// A block that names hosts without a mode is an allowlist of those hosts, the
+// way the platform reads the same file: reading it as open would send open and
+// ignore the named hosts without a word.
+func TestDesiredEgress_HostsWithoutModeIsAnAllowlist(t *testing.T) {
+	m := &Manifest{slice: Node{"edge": map[string]any{"egress": map[string]any{
+		"hosts": []any{"api.stripe.com", "smtp.sendgrid.net:587"},
+	}}}}
+	mode, hosts, declared := desiredEgress(m)
+	if !declared || mode != "allowlist" || len(hosts) != 2 || hosts[0] != "api.stripe.com" {
+		t.Errorf("desiredEgress = (%q, %v, %v), want (allowlist, [api.stripe.com smtp.sendgrid.net:587], true)", mode, hosts, declared)
+	}
+
+	// A present but empty hosts list is an allowlist of nothing, not an open
+	// slice: what separates the two readings is the hosts key's presence.
+	m = &Manifest{slice: Node{"edge": map[string]any{"egress": map[string]any{
+		"hosts": []any{},
+	}}}}
+	if mode, hosts, declared := desiredEgress(m); !declared || mode != "allowlist" || len(hosts) != 0 {
+		t.Errorf("edge.egress with an empty hosts list = (%q, %v, %v), want (allowlist, [], true)", mode, hosts, declared)
+	}
+}
+
 // allowlistedSliceStub is a slice that exists, is ready, and holds an egress
 // allowlist, so an apply that moves it back to open is visible as a refresh
 // carrying `"mode":"open"`. It returns the recorder and the refresh bodies.
@@ -208,6 +230,41 @@ func TestApply_ADeclaredOpenEgressStillSetsOpen(t *testing.T) {
 		if len(*refreshes) != 1 || !strings.Contains((*refreshes)[0], `"mode":"open"`) {
 			t.Errorf("apply of %q refreshed with %q, want one refresh to open", body, *refreshes)
 		}
+	}
+}
+
+// The same read through the real command: `egress { hosts = [...] }` with no
+// mode moves an open slice to an allowlist of those hosts, as the platform
+// reads the same file.
+func TestApply_HostsWithoutModeRefreshesAnAllowlist(t *testing.T) {
+	var refreshes []string
+	rec := stubAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ops/slice":
+			_, _ = w.Write([]byte(`{"name":"demo","tier":"custom","config":{}}`))
+		case "/ops/slice/status":
+			_, _ = w.Write([]byte(`{"ready":true}`))
+		case "/ops/atomic/egress":
+			_, _ = w.Write([]byte(`{"mode":"open","declared_hosts":[]}`))
+		case "/ops/atomic/egress/refresh":
+			b, _ := io.ReadAll(r.Body)
+			refreshes = append(refreshes, string(b))
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+	withRealSchema(t)
+	applyIn(t, "slice \"demo\" {}\nedge {\n  egress {\n    hosts = [\"api.stripe.com\"]\n  }\n}\n")
+
+	if err := applyAgreeingAtZero(t); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	if rec.count("GET /ops/slice") == 0 {
+		t.Fatal("the apply never reached the slice, so this proves nothing")
+	}
+	if len(refreshes) != 1 || !strings.Contains(refreshes[0], `"mode":"allowlist"`) {
+		t.Errorf("apply refreshed with %q, want one refresh to allowlist", refreshes)
 	}
 }
 
