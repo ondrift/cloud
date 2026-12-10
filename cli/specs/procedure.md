@@ -45,9 +45,9 @@ Each is pinned by a test; read it before you change the rule.
   is and naming its file with `file = "flows/<name>.flow.json"` where a function names a handler. It
   compiles to the same entry a function does, with a `flow` key in place of `handler`, so the
   document, the plan and the platform see one kind of slot; a flow block takes no handler, dir,
-  stream, response, concurrent or auth. The first spelling, a `function` block with `flow = "..."`,
-  still compiles and says once that it is deprecated (`common/deprecate.go`; `flowOnAFunction`),
-  and goes in a later release. The
+  stream, response, concurrent or auth. A `function` block takes no `flow`: that was the first way a
+  flow was declared, it was deprecated for one release (`common/deprecate.go`) and is now refused with
+  the block to write (`TestCompile_AFunctionThatNamesAFlowIsRefusedWithTheFlowBlockToWrite`). The
   CLI does three things with the file and no more: it checks its shape against the schema the api
   serves at `/flow/schema` (`cmd/project/flowfile.go`, offline once the schema is cached); it holds
   the flow's label to the step that starts the flow, naming both sides (`flowLabelProblems`:

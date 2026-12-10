@@ -57,9 +57,8 @@ func TestFormat_MarksWhatTheCompilerRequires(t *testing.T) {
 		"backbone.secret.value":          true,
 		"atomic.backend.function.cron":   false,
 		"backbone.queue.depth":           false,
-		// A function names a handler or a flow, so neither is required alone.
+		// A function names a handler, which it does not have to write when it is a flow.
 		"atomic.backend.function.handler": false,
-		"atomic.backend.function.flow":    false,
 		// A flow block is the way to declare a flow, so it needs its file and its booking.
 		"atomic.backend.flow.file":   true,
 		"atomic.backend.flow.memory": true,

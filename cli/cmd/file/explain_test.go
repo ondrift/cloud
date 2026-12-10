@@ -44,9 +44,8 @@ func TestExplain_ABlock(t *testing.T) {
 	}
 	for _, want := range []string{
 		`BLOCK:  function "trigger" {}`, "inside atomic.backend",
-		// A function names a handler or a flow, so neither is required on its own.
+		// A function names a handler, and a flow is a block of its own.
 		"handler = string\n",
-		"flow = string\n",
 		`memory = size ("32MiB": whole KiB, MiB or GiB)   -required-`,
 		"cron = string\n",
 		"BLOCKS:", "auth {}",
@@ -54,6 +53,9 @@ func TestExplain_ABlock(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("explain atomic.backend.function does not print %q:\n%s", want, out)
 		}
+	}
+	if strings.Contains(out, "flow = ") {
+		t.Errorf("explain atomic.backend.function prints a flow attribute, which a function does not take:\n%s", out)
 	}
 }
 
