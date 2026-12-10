@@ -11,8 +11,10 @@
 //   - Driftfile has no egress block → nothing is read, sent or printed;
 //     the slice keeps the egress posture it has, as every absent `edge`
 //     key does.
-//   - Driftfile's block is open (`mode` is empty or "open"), and live is
-//     also open → no-op.
+//   - Driftfile's block names hosts without a mode → allowlist of exactly
+//     those hosts, the way the platform reads the same file.
+//   - Driftfile's block is open (`mode` is "open", or the block declares
+//     neither mode nor hosts) and live is also open → no-op.
 //   - Driftfile is open, live is allowlist → POST refresh; operator
 //     re-renders the chart with `mode: open` and the slice goes
 //     back to "any public host."
@@ -87,28 +89,39 @@ func applyEgress(m *Manifest) error {
 // desiredEgress folds the Driftfile's egress block into the
 // (mode, hosts) tuple the rest of this file works in, and reports
 // whether the file declares one at all. An absent block declares
-// nothing; a present block with `mode` unset is "open".
+// nothing; a present block that names `hosts` without a `mode` is
+// an allowlist of those hosts, and one with neither is the
+// default, "open".
 func desiredEgress(m *Manifest) (mode string, hosts []string, declared bool) {
 	if !m.Slice().Has("edge", "egress") {
 		return "", nil, false
 	}
 	mode = strings.ToLower(strings.TrimSpace(m.Slice().Str("edge", "egress", "mode")))
-	if mode == "" {
-		mode = "open"
-	}
 	hosts = append(hosts, m.Slice().Strings("edge", "egress", "hosts")...)
+	if mode == "" {
+		if len(hosts) > 0 {
+			mode = "allowlist"
+		} else {
+			mode = "open"
+		}
+	}
 	return mode, hosts, true
 }
 
 // egressInSync compares the desired mode + host list against the
 // live view. Hosts are compared as sorted, lowercased, trimmed
 // strings — the user can re-order their Driftfile entries without
-// triggering a refresh. Mode "" is normalised to "open" on the
-// live side.
+// triggering a refresh. The live mode is normalised the way the
+// platform's one owner of the default reads it: an empty mode with
+// declared hosts is an allowlist, one without is "open".
 func egressInSync(mode string, hosts []string, live liveEgressView) bool {
 	liveMode := strings.ToLower(strings.TrimSpace(live.Mode))
 	if liveMode == "" {
-		liveMode = "open"
+		if live.DeclaredHosts != nil {
+			liveMode = "allowlist"
+		} else {
+			liveMode = "open"
+		}
 	}
 	if mode != liveMode {
 		return false
