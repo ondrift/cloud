@@ -305,10 +305,13 @@ var formatDocs = map[string]formatDoc{
 		"empty admits everyone."},
 	"edge.hosts": {typ: tMap, doc: "Hosts this slice fronts for slices it links: host = slice. Each host is " +
 		"a verified domain of this slice."},
-	"edge.egress": {doc: "Where the slice may call out to."},
-	"edge.egress.mode": {typ: tString, doc: `"open" for any public host, or "allowlist" for the hosts listed ` +
-		`and no other.`},
-	"edge.egress.hosts": {typ: tList, doc: "The hosts an allowlist admits, \"host\" or \"host:port\"."},
+	"edge.egress": {doc: "Where the slice may call out to. No egress block at all leaves the slice open to any " +
+		"public host; a block that names hosts without a mode is an allowlist of them."},
+	"edge.egress.mode": {typ: tString, doc: `"open" for any public host on every port, or "allowlist" for the ` +
+		`hosts listed and no other. Left out of a block that names hosts, the mode is "allowlist"; the ` +
+		`default "open" belongs to a slice with no egress block at all.`},
+	"edge.egress.hosts": {typ: tList, doc: "The hosts an allowlist admits, \"host\" or \"host:port\". A bare " +
+		"host admits every port on it; there is no default port."},
 	"edge.domain": {doc: "A custom hostname the slice answers on, proved yours by a DNS TXT record before it " +
 		"routes."},
 	"edge.domain.wildcard": {typ: tBool, doc: "Route every subdomain of the host to this slice as well."},
