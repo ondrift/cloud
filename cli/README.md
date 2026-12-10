@@ -84,20 +84,22 @@ A function or worker is removed by deleting its block from the Driftfile and run
 
 ### Flow: functions built from steps
 
-A flow is a function with no code: a JSON file in `flows/`, one step that starts it (a web request, a form, a queue message or a schedule) and the steps that follow. A function names it where it would name a handler, and `drift apply` ships it like any other function:
+A flow is a function with no code: a JSON file in `flows/`, one step that starts it (a web request, a form, a queue message or a schedule) and the steps that follow. A backend declares it with a `flow` block, beside its `function` blocks, and `drift apply` ships it like any other function:
 
 ```hcl
-function "POST /orders" {
-  flow   = "flows/orders.flow.json"
+flow "POST /orders" {
+  file   = "flows/orders.flow.json"
   memory = "16MiB"
 }
 ```
 
-The function's label must agree with the step that starts the flow, and the function must declare every secret and variable the flow reads. `drift file lint`, `drift plan` and `drift apply` refuse a file that disagrees, naming both sides. A schedule is the exception: its function declares `cron`, equal to the flow's own, and no other kind of flow may.
+The flow's label must agree with the step that starts the flow, and the flow must declare every secret and variable the file reads. `drift file lint`, `drift plan` and `drift apply` refuse a file that disagrees, naming both sides. A schedule is the exception: its flow declares `cron`, equal to the file's own, and no other kind of flow may. A flow takes no `handler`, `dir`, `stream`, `response`, `concurrent` or `auth`.
+
+The first spelling of a flow, a `function` block with `flow = "flows/orders.flow.json"` where a handler would go, still works and says once that it is deprecated.
 
 | Command | Description |
 |---------|-------------|
-| `drift flow new <name> --trigger http\|form\|queue\|cron` | Write `flows/<name>.flow.json`, the smallest valid flow for the way it is started, and print the `function` block that declares it. `--route` sets the function's route, or the queue's name. |
+| `drift flow new <name> --trigger http\|form\|queue\|cron` | Write `flows/<name>.flow.json`, the smallest valid flow for the way it is started, and print the `flow` block that declares it. `--route` sets the flow's route, or the queue's name. |
 | `drift flow check <file>` | Check a flow file against the format the platform serves, which this machine keeps, and name each mistake by where it is in the file. Logged in, it then asks the platform whether the flow could be deployed. |
 | `drift flow test <function>` | Run a flow once on the slice and see every step, the reply and the log. A dry run reads real data and writes nothing; `--live` writes, and asks first (`--yes` agrees). `--input <file>` (or `-`) is what a caller would send. |
 | `drift flow show <function>` | Print the flow the platform holds for a function, as a file to redirect into `flows/`. `--version N` reads an earlier version. |

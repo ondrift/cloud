@@ -190,15 +190,15 @@ func (s *starter) write(cmd *cobra.Command) error {
 
 	fmt.Fprintf(out, "%s Wrote %s: %s.\n\n", common.Check(), s.path, s.describe())
 	fmt.Fprintf(out, "Declare it inside a backend of the Driftfile's atomic block:\n\n")
-	fmt.Fprintf(out, "    function %q {\n", s.label)
-	fmt.Fprintf(out, "      flow   = %q\n", s.path)
+	fmt.Fprintf(out, "    flow %q {\n", s.label)
+	fmt.Fprintf(out, "      file   = %q\n", s.path)
 	fmt.Fprintf(out, "      memory = %q\n", starterMemory)
 	if s.cron != "" {
 		fmt.Fprintf(out, "      cron   = %q\n", s.cron)
 	}
 	fmt.Fprintf(out, "    }\n\n")
 	if s.cron != "" {
-		fmt.Fprintf(out, "The schedule is in two places that must agree: the flow's schedule step and the function's cron.\n")
+		fmt.Fprintf(out, "The schedule is in two places that must agree: the flow's schedule step and the block's cron.\n")
 	}
 	fmt.Fprintf(out, "Check it with `drift flow check`, and ship it with `drift apply`.\n")
 	return nil

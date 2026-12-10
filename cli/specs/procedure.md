@@ -41,10 +41,16 @@ Each is pinned by a test; read it before you change the rule.
   that compares the copy with the served schema only warns: a copy can rot, and alpha lagging is
   a fact about the world, not about the diff.
 - **A flow is a function whose program is a file, and the CLI holds none of what the file means.**
-  A function names a flow with `flow = "flows/<name>.flow.json"` where it would name a handler. The
+  A backend declares a flow with a `flow` block beside its `function` blocks, labelled as a function
+  is and naming its file with `file = "flows/<name>.flow.json"` where a function names a handler. It
+  compiles to the same entry a function does, with a `flow` key in place of `handler`, so the
+  document, the plan and the platform see one kind of slot; a flow block takes no handler, dir,
+  stream, response, concurrent or auth. The first spelling, a `function` block with `flow = "..."`,
+  still compiles and says once that it is deprecated (`common/deprecate.go`; `flowOnAFunction`),
+  and goes in a later release. The
   CLI does three things with the file and no more: it checks its shape against the schema the api
   serves at `/flow/schema` (`cmd/project/flowfile.go`, offline once the schema is cached); it holds
-  the function's label to the step that starts the flow, naming both sides (`flowLabelProblems`:
+  the flow's label to the step that starts the flow, naming both sides (`flowLabelProblems`:
   `t.http` against `METHOD route` and the step's own method and address, `t.form` against `POST`,
   `t.queue` against `QUEUE name`, `t.cron` against `POST` and a `cron` equal to the step's, and a
   `cron` beside any other trigger is refused); and it holds the function to declaring every secret

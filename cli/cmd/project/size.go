@@ -96,7 +96,7 @@ func ResizeDriftfile(src []byte, rows []sizingRow) (*SizeResult, error) {
 	return res, nil
 }
 
-// slotOfBlock is the booking key and the address of a function or worker block.
+// slotOfBlock is the booking key and the address of a function, flow or worker block.
 func slotOfBlock(blk *hclwrite.Block) (key, address string, ok bool) {
 	labels := blk.Labels()
 	if len(labels) != 1 {
@@ -106,6 +106,9 @@ func slotOfBlock(blk *hclwrite.Block) (key, address string, ok bool) {
 	case "function":
 		key, ok = functionBookingKey(labels[0])
 		return key, "function " + labels[0], ok
+	case "flow":
+		key, ok = functionBookingKey(labels[0])
+		return key, "flow " + labels[0], ok
 	case "worker":
 		return "worker:" + labels[0], "worker " + labels[0], true
 	}
@@ -215,6 +218,11 @@ func runSize(out io.Writer, path string, dryRun bool) error {
 	for _, el := range file.Backends {
 		for _, p := range el.Functions {
 			if key, ok := functionBookingKey(p.Label); ok {
+				declared[key] = ""
+			}
+		}
+		for _, f := range el.Flows {
+			if key, ok := functionBookingKey(f.Label); ok {
 				declared[key] = ""
 			}
 		}

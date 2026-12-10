@@ -325,6 +325,14 @@ func (c *compiler) compileBackends(backends []dfBackend) {
 			}
 			slots++
 		}
+		// A flow block compiles to the entry a function block does, after the functions: the
+		// document has one list of slots, and what serves a slot is the entry's `flow` or `handler`.
+		for j, f := range el.Flows {
+			if n := c.compileFunction(f.asFunction(), fmt.Sprintf("%s/functions/%d", ptr, len(el.Functions)+j)); n != nil {
+				functions = append(functions, map[string]any(n))
+			}
+			slots++
+		}
 		var workers []any
 		for j, f := range el.Workers {
 			if n := c.compileWorker(f, fmt.Sprintf("%s/workers/%d", ptr, j)); n != nil {
@@ -332,8 +340,8 @@ func (c *compiler) compileBackends(backends []dfBackend) {
 			}
 			slots++
 		}
-		if len(el.Functions) == 0 && len(el.Workers) == 0 {
-			c.ev.errorf(el.DefRange, "Empty backend", "backend %q declares no function and no worker, so it books nothing and runs nothing.", el.Name)
+		if len(el.Functions) == 0 && len(el.Flows) == 0 && len(el.Workers) == 0 {
+			c.ev.errorf(el.DefRange, "Empty backend", "backend %q declares no function, no flow and no worker, so it books nothing and runs nothing.", el.Name)
 			continue
 		}
 		if len(functions) > 0 {
@@ -380,11 +388,15 @@ func (c *compiler) checkDir(dir string, el dfBackend, what string) {
 
 func (c *compiler) compileFunction(p dfFunction, ptr string) Node {
 	m := functionLabelRe.FindStringSubmatch(p.Label)
-	what := fmt.Sprintf("function %q", p.Label)
+	noun := "function"
+	if p.block {
+		noun = "flow"
+	}
+	what := fmt.Sprintf("%s %q", noun, p.Label)
 	c.at(ptr, p.LabelRange, what)
 	if m == nil {
 		c.ev.errorf(p.LabelRange, "Not a function trigger",
-			`%s: a function is labelled with its method and route, "POST /rpc", or with QUEUE and the queue it drains, "QUEUE orders".`, what)
+			`%s: a %s is labelled with its method and route, "POST /rpc", or with QUEUE and the queue it drains, "QUEUE orders".`, what, noun)
 		return nil
 	}
 	method, route := strings.ToLower(m[1]), m[2]
@@ -395,18 +407,34 @@ func (c *compiler) compileFunction(p dfFunction, ptr string) Node {
 	c.at(ptr+"/route", p.LabelRange, what)
 	c.at(ptr+"/method", p.LabelRange, what)
 
-	// What serves the function: a handler in its source, or a flow file built from
-	// steps, and exactly one of them. A flow has no source and no language, and the
-	// platform derives from the flow how it is guarded and answered, so it takes none
-	// of what builds and guards code.
-	isFlow := present(p.Flow)
+	// What serves the slot: a handler in its source (a function block), or a flow file built
+	// from steps (a flow block). A flow has no source and no language, and the platform
+	// derives from the flow how it is guarded and answered, so it takes none of what builds
+	// and guards code.
+	//
+	// A function block that names a flow in place of its handler is the way a flow was first
+	// declared. It still compiles to the same entry, and says once that the flow block is the
+	// way to write it.
+	isFlow := p.block || present(p.Flow)
 	switch {
+	case p.block:
+		if present(p.Handler) {
+			c.ev.errorf(p.Handler.Range(), "Not for a flow",
+				"%s: a flow takes no handler: its steps are in its file. Remove handler, or declare the callable as a function block.", what)
+			p.Handler = nil
+		}
+		if !present(p.Flow) {
+			c.ev.errorf(p.DefRange, "Missing file", "%s names the file its steps are in: file = \"flows/orders.flow.json\".", what)
+		}
+		c.refuseWhatAFlowTakesNoneOf(p, what)
+		p.Concurrent = nil // refused above
 	case isFlow && present(p.Handler):
 		c.ev.errorf(p.Flow.Range(), "Handler and flow",
-			"%s names both a handler and a flow. A function is served by one of them: handler = \"PostRPC\" for code, "+
-				"or flow = \"flows/orders.flow.json\" for a flow built from steps.", what)
+			"%s names both a handler and a flow. A function is served by one of them: handler = \"PostRPC\" for code. "+
+				"A flow built from steps is declared with a flow block instead: %s.", what, flowBlockExample)
 		isFlow = false // the refusal is made, and the handler is read as it is
 	case isFlow:
+		flowOnAFunction.Warn()
 		c.refuseWhatAFlowTakesNoneOf(p, what)
 	}
 	if h, ok := c.ev.str(p.Handler, what+": handler"); ok {
@@ -414,7 +442,7 @@ func (c *compiler) compileFunction(p dfFunction, ptr string) Node {
 		c.at(ptr+"/handler", p.Handler.Range(), what)
 	} else if !present(p.Handler) && !isFlow {
 		c.ev.errorf(p.DefRange, "Missing handler",
-			"%s names what serves it: handler = \"PostRPC\" for code, or flow = \"flows/orders.flow.json\" for a flow built from steps.", what)
+			"%s names what serves it: handler = \"PostRPC\". A flow built from steps is declared with a flow block instead: %s.", what, flowBlockExample)
 	}
 	if !isFlow {
 		c.optString(entry, "response", p.Response, ptr, what)
@@ -467,10 +495,10 @@ func (c *compiler) compileFunction(p dfFunction, ptr string) Node {
 	return entry
 }
 
-// holdsFlowsOnly reports whether a backend declares functions served by flows and
+// holdsFlowsOnly reports whether a backend declares slots served by flows and
 // nothing else: no handler and no worker, so no source.
 func holdsFlowsOnly(el dfBackend) bool {
-	if len(el.Workers) > 0 || len(el.Functions) == 0 {
+	if len(el.Workers) > 0 || len(el.Functions)+len(el.Flows) == 0 {
 		return false
 	}
 	for _, f := range el.Functions {
@@ -484,15 +512,22 @@ func holdsFlowsOnly(el dfBackend) bool {
 // refuseWhatAFlowTakesNoneOf refuses the attributes that build, answer or guard a
 // handler, beside a flow: the platform derives each of them from the flow itself.
 func (c *compiler) refuseWhatAFlowTakesNoneOf(p dfFunction, what string) {
-	for _, a := range []struct {
+	type refusal struct {
 		name string
 		expr hcl.Expression
 		why  string
-	}{
+	}
+	refused := []refusal{
 		{"dir", p.Dir, "a flow has no source folder"},
 		{"stream", p.Stream, "a flow is answered in one reply"},
 		{"response", p.Response, "the platform's own runtime writes a flow's replies, and its reply step says what they hold"},
-	} {
+	}
+	if p.block {
+		// A function block that names a flow may say concurrent = false, which changes nothing;
+		// a flow block has no use for the word at all.
+		refused = append(refused, refusal{"concurrent", p.Concurrent, "a flow runs as a Node function, and only a Go function can be concurrent"})
+	}
+	for _, a := range refused {
 		if present(a.expr) {
 			c.ev.errorf(a.expr.Range(), "Not for a flow", "%s: a flow takes no %s: %s.", what, a.name, a.why)
 		}
@@ -512,7 +547,13 @@ func (c *compiler) refuseWhatAFlowTakesNoneOf(p dfFunction, what string) {
 // The file is read from the laptop, so its path is held to a file of the flows
 // folder before anything is opened.
 func (c *compiler) flowFunction(entry Node, p dfFunction, ptr, what, method, route string) {
-	rel, ok := c.ev.str(p.Flow, what+": flow")
+	// A flow block names its file with `file`; a function block names it with `flow`. The
+	// entry says `flow` either way, and the declaration is what the messages call it.
+	attr, declaration := "flow", "function"
+	if p.block {
+		attr, declaration = "file", "flow"
+	}
+	rel, ok := c.ev.str(p.Flow, what+": "+attr)
 	if !ok {
 		return
 	}
@@ -540,7 +581,7 @@ func (c *compiler) flowFunction(entry Node, p dfFunction, ptr, what, method, rou
 		return
 	}
 	for _, line := range problems {
-		c.ev.errorf(at, "Invalid flow", "%s: the flow %s: %s.", what, rel, line)
+		c.ev.errorf(at, "Invalid flow", "%s: the flow file %s: %s.", what, rel, line)
 	}
 	facts, ok := ReadFlowFacts(raw)
 	if len(problems) > 0 || !ok {
@@ -564,15 +605,15 @@ func (c *compiler) flowFunction(entry Node, p dfFunction, ptr, what, method, rou
 	}
 	if missing := flowUndeclared(facts.Secrets, entry.Strings("secrets")); len(missing) > 0 {
 		c.ev.errorf(at, "Flow reads what the function does not declare",
-			"%s: the flow %s reads the %s %s, which the function does not declare. "+
-				"A Driftfile shows which functions hold a credential, so add %s to the function's secrets.",
-			what, rel, plural(len(missing), "secret", "secrets"), quotedNames(missing), plural(len(missing), "it", "them"))
+			"%s: the flow file %s reads the %s %s, which the %s does not declare. "+
+				"A Driftfile shows which functions and flows hold a credential, so add %s to the %s's secrets.",
+			what, rel, plural(len(missing), "secret", "secrets"), quotedNames(missing), declaration, plural(len(missing), "it", "them"), declaration)
 	}
 	if missing := flowUndeclared(facts.Env, declaredEnv); len(missing) > 0 {
 		c.ev.errorf(at, "Flow reads what the function does not declare",
-			"%s: the flow %s reads the %s %s, which the function does not declare. "+
-				"Add %s to the function's env, such as env = { %s = \"...\" }.",
-			what, rel, plural(len(missing), "variable", "variables"), quotedNames(missing), plural(len(missing), "it", "them"), missing[0])
+			"%s: the flow file %s reads the %s %s, which the %s does not declare. "+
+				"Add %s to the %s's env, such as env = { %s = \"...\" }.",
+			what, rel, plural(len(missing), "variable", "variables"), quotedNames(missing), declaration, plural(len(missing), "it", "them"), declaration, missing[0])
 	}
 }
 
@@ -645,7 +686,7 @@ func (c *compiler) compileAlerts(entry Node, p dfFunction, route, ptr, what stri
 		c.at(aptr+"/name", a.NameRange, awhat)
 		c.out.WriteOnly = append(c.out.WriteOnly, WriteOnlyRef{Address: "alert " + a.Name, Kind: "alert_webhook", Env: env})
 		c.out.Alerts = append(c.out.Alerts, DeclaredAlert{
-			Name: a.Name, Route: route, Function: strings.TrimPrefix(what, "function "),
+			Name: a.Name, Route: route, Function: fmt.Sprintf("%q", p.Label),
 			On: on, Threshold: threshold, WindowSec: window, Env: env,
 		})
 	}

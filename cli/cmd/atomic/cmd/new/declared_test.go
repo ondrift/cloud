@@ -52,6 +52,35 @@ func TestDeclaredRouteFindsWhatFileNewScaffolded(t *testing.T) {
 	}
 }
 
+// A flow block holds the slot a function block does, so a function that would take its trigger
+// is already declared, and the hint does not send the user to paste a second slot there.
+func TestDeclaredRouteFindsAFlowBlock(t *testing.T) {
+	inDir(t, `slice "acme" {}
+
+atomic {
+  backend "default" {
+    flow "POST /orders" {
+      file   = "flows/orders.flow.json"
+      memory = "16MiB"
+    }
+    flow "QUEUE jobs" {
+      file   = "flows/jobs.flow.json"
+      memory = "16MiB"
+    }
+  }
+}
+`)
+	if !declaredRoute("post", "orders", "", false) {
+		t.Error("a flow block's trigger was not recognised as declared")
+	}
+	if !declaredRoute("", "", "jobs", true) {
+		t.Error("a flow block that drains a queue was not recognised as declared")
+	}
+	if declaredRoute("get", "orders", "", false) {
+		t.Error("another method on a flow block's route was treated as declared")
+	}
+}
+
 // A function the Driftfile does not name must still get the snippet: that is the
 // normal path and the overwhelmingly common one.
 func TestDeclaredRouteIgnoresADifferentFunction(t *testing.T) {

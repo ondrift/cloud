@@ -228,8 +228,48 @@ type dfBackend struct {
 	NameRange hcl.Range      `hcl:"name,label_range"`
 	Dir       hcl.Expression `hcl:"dir,optional"`
 	Functions []dfFunction   `hcl:"function,block"`
+	Flows     []dfFlow       `hcl:"flow,block"`
 	Workers   []dfWorker     `hcl:"worker,block"`
 	DefRange  hcl.Range      `hcl:",def_range"`
+}
+
+// dfFlow is a function built from steps: a `flow` block beside the `function` blocks of a
+// backend. It is labelled with its trigger exactly as a function is, and it names the file
+// its steps are in where a function names a handler. It compiles to the same entry a
+// function does, so everything past the compile (plan, apply, the platform) sees one kind of
+// slot with a flow file behind it.
+//
+// Handler, Response, Concurrent, Stream, Dir and Auth are read only to refuse them in words:
+// the platform derives how a flow is built, answered and guarded from its steps.
+type dfFlow struct {
+	Label      string         `hcl:"trigger,label"`
+	LabelRange hcl.Range      `hcl:"trigger,label_range"`
+	File       hcl.Expression `hcl:"file,optional"`
+	Cron       hcl.Expression `hcl:"cron,optional"`
+	Poll       hcl.Expression `hcl:"poll,optional"`
+	MaxRetries hcl.Expression `hcl:"max_retries,optional"`
+	Env        hcl.Expression `hcl:"env,optional"`
+	Secrets    hcl.Expression `hcl:"secrets,optional"`
+	Memory     hcl.Expression `hcl:"memory,optional"`
+	Handler    hcl.Expression `hcl:"handler,optional" format:"-"`
+	Response   hcl.Expression `hcl:"response,optional" format:"-"`
+	Concurrent hcl.Expression `hcl:"concurrent,optional" format:"-"`
+	Stream     hcl.Expression `hcl:"stream,optional" format:"-"`
+	Dir        hcl.Expression `hcl:"dir,optional" format:"-"`
+	Auth       []dfAuth       `hcl:"auth,block" format:"-"`
+	Alerts     []dfAlert      `hcl:"alert,block"`
+	DefRange   hcl.Range      `hcl:",def_range"`
+}
+
+// asFunction is the flow as the function block it compiles like. The result is marked as
+// written in a flow block, which is what the messages name it by.
+func (f dfFlow) asFunction() dfFunction {
+	return dfFunction{
+		Label: f.Label, LabelRange: f.LabelRange, Flow: f.File, Handler: f.Handler,
+		Response: f.Response, Concurrent: f.Concurrent, Stream: f.Stream, Cron: f.Cron,
+		Poll: f.Poll, MaxRetries: f.MaxRetries, Env: f.Env, Secrets: f.Secrets, Memory: f.Memory,
+		Dir: f.Dir, Auth: f.Auth, Alerts: f.Alerts, DefRange: f.DefRange, block: true,
+	}
 }
 
 type dfFunction struct {
@@ -250,6 +290,10 @@ type dfFunction struct {
 	Auth       []dfAuth       `hcl:"auth,block"`
 	Alerts     []dfAlert      `hcl:"alert,block"`
 	DefRange   hcl.Range      `hcl:",def_range"`
+
+	// block is set when this was written as a `flow` block (dfFlow.asFunction): Flow then holds
+	// the block's `file`. The decoder has no tag for it and does not read it.
+	block bool
 }
 
 type dfAlert struct {

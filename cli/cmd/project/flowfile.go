@@ -3,22 +3,29 @@ package project
 // flowfile.go — reading a flow file, checking its shape, and reading out of it the
 // few facts the Driftfile has to agree with.
 //
-// A flow is a function a person builds from steps instead of writing code. Its
-// program is a JSON file, `flows/<name>.flow.json`, that a function names with
-// `flow = "..."` where a handler would go. The platform owns the format of that
-// file and everything that compares one part of it with another (a cycle, a
+// A flow is a function a person builds from steps instead of writing code. It is
+// declared with a `flow` block beside a backend's `function` blocks, and its
+// program is a JSON file, `flows/<name>.flow.json`, that the block names with
+// `file = "..."` where a function names a handler. The platform owns the format of
+// that file and everything that compares one part of it with another (a cycle, a
 // reference to a step that does not come before, a limit). This CLI holds none of
 // that. It does three things with the file, and they are the only three:
 //
 //  1. it checks the file against the JSON Schema the platform serves, which this
 //     machine caches (common/flowschema.go), so a mistake in the shape is found on
 //     the laptop and named by its path;
-//  2. it reads which step starts the flow, so the function's label can be held to
-//     it: a flow that answers POST /orders and a function labelled GET /orders
+//  2. it reads which step starts the flow, so the flow's label can be held to
+//     it: a flow that answers POST /orders and a block labelled GET /orders
 //     would deploy and then never be called;
-//  3. it reads which secrets and variables the flow refers to, so the function can
-//     be held to declaring them: a Driftfile diff has to show which functions gained
-//     a credential.
+//  3. it reads which secrets and variables the flow refers to, so the block can
+//     be held to declaring them: a Driftfile diff has to show which functions and
+//     flows gained a credential.
+//
+// A flow block compiles to the entry a function block does, with a `flow` key in
+// place of a `handler`, so the document, the plan and the platform see one kind of
+// slot. The first way a flow was declared, a function block that names its flow
+// with `flow = "..."`, still compiles to the same entry and says once that it is
+// deprecated (flowOnAFunction).
 //
 // Whatever else is wrong with a flow is the platform's to say, at `drift plan` and
 // at deploy, and it says it with the same words wherever the flow came from.
@@ -42,6 +49,20 @@ import (
 
 // maxFlowFileBytes is the largest flow file the platform deploys: 256 KiB.
 const maxFlowFileBytes = 256 << 10
+
+// flowBlockExample is how a flow is declared, for the messages that send someone to it.
+const flowBlockExample = `flow "POST /orders" { file = "flows/orders.flow.json" memory = "16MiB" }`
+
+// flowOnAFunction is the spelling a flow was first declared with: a function block that
+// names its flow where it would name a handler. A flow is a block of its own now, so the
+// two kinds of slot are told apart where they are written. The old spelling still works
+// and says so once.
+var flowOnAFunction = common.Deprecation{
+	Old:         "a function block with flow =",
+	New:         "a flow block with file =",
+	RemoveAfter: "the next release",
+	Because:     "A flow is declared as " + flowBlockExample + ".",
+}
 
 // ErrNoFlowSchema is returned when this machine has never fetched the flow format,
 // so a flow file cannot be checked. It is the flow format's DRIFT-1008, and has the
@@ -478,12 +499,14 @@ func triggerWords(typ string) string {
 	return typ
 }
 
-// flowLabelProblems holds a function's label to the step that starts its flow. The
-// trigger step is the flow's own word on how it is started, so the label that
-// reserves the function's slot must say the same, and every sentence here names both
-// sides: what the function is labelled and what the flow says.
+// flowLabelProblems holds a flow's label to the step that starts it. The trigger step
+// is the flow's own word on how it is started, so the label that reserves the slot
+// must say the same, and every sentence here names both sides: what the label says
+// and what the flow says. The sentences say "the label" and "the declaration" and
+// never "function" or "flow" for the block, because the same words serve a flow
+// block and the function block that first declared a flow.
 //
-// label is the function as the Driftfile writes it ("POST /orders"), method its
+// label is the slot as the Driftfile writes it ("POST /orders"), method its
 // lower-case method ("post", or "queue"), route its route or queue, and cron the
 // schedule the entry declares ("" for none). The problems come with where the
 // Driftfile is to blame: the label, or the cron.
@@ -501,8 +524,8 @@ func flowLabelProblems(file, label, method, route, cron string, f FlowFacts) []f
 		return nil // the format's own rule, the platform's to say
 	}
 	if cron != "" && f.Trigger != "t.cron" {
-		onCron("the function declares the schedule %q, but the flow %s is started by %s, and a schedule calls a function "+
-			"with nothing for it to read. Take the cron off this function, and put the schedule in a separate schedule flow",
+		onCron("the declaration sets the schedule %q, but the flow file %s is started by %s, and a schedule calls a function "+
+			"with nothing for it to read. Take the cron off it, and put the schedule in a separate schedule flow",
 			cron, file, triggerWords(f.Trigger))
 	}
 
@@ -514,7 +537,7 @@ func flowLabelProblems(file, label, method, route, cron string, f FlowFacts) []f
 			break // a function with no route is the format's refusal to make
 		}
 		if method != strings.ToLower(verb) {
-			onLabel("the flow %s is started by a web request that answers %s, and the function is labelled %s. "+
+			onLabel("the flow file %s is started by a web request that answers %s, and the label says %s. "+
 				"Label it %q, or change the flow's web request step",
 				file, verb, strings.ToUpper(method), verb+" /"+route)
 			break
@@ -522,49 +545,49 @@ func flowLabelProblems(file, label, method, route, cron string, f FlowFacts) []f
 		base, ok := strings.CutSuffix(route, suffix)
 		switch {
 		case !ok:
-			onLabel("the flow %s ends its web address with %q, and the function's route %q does not end with it. "+
+			onLabel("the flow file %s ends its web address with %q, and the label's route %q does not end with it. "+
 				"The route is a name followed by that address, such as %q",
 				file, suffix, route, "orders"+suffix)
 		case base == "":
-			onLabel("the flow %s ends its web address with %q, and the function's route %q is that and nothing more. "+
+			onLabel("the flow file %s ends its web address with %q, and the label's route %q is that and nothing more. "+
 				"The route is a name followed by that address, such as %q",
 				file, suffix, route, "orders"+suffix)
 		case !flowRouteBase.MatchString(base) && suffix == "":
-			onLabel("the flow %s adds no address to the route's name, so the function's route %q must be a name of "+
+			onLabel("the flow file %s adds no address to the route's name, so the label's route %q must be a name of "+
 				"lowercase letters, digits and / _ -. A part such as :id belongs to the flow's web request step",
 				file, route)
 		case !flowRouteBase.MatchString(base):
-			onLabel("the flow %s ends its web address with %q, so the function's route %q has %q ahead of it, "+
+			onLabel("the flow file %s ends its web address with %q, so the label's route %q has %q ahead of it, "+
 				"which is not a name of lowercase letters, digits and / _ -. A part such as :id belongs to the flow's web request step",
 				file, suffix, route, base)
 		}
 	case "t.form":
 		if method != "post" {
-			onLabel("the flow %s is started by a form, which is answered at POST, and the function is labelled %s. Label it %q",
+			onLabel("the flow file %s is started by a form, which is answered at POST, and the label says %s. Label it %q",
 				file, strings.ToUpper(method), "POST /"+route)
 		}
 	case "t.queue":
 		queue := str("queue")
 		switch {
 		case method != "queue":
-			onLabel("the flow %s is started by the queue %q, and the function is labelled %s. Label it %q",
+			onLabel("the flow file %s is started by the queue %q, and the label is %s. Label it %q",
 				file, queue, label, "QUEUE "+queue)
 		case route != queue:
-			onLabel("the flow %s is started by the queue %q, and the function is labelled for the queue %q. They must be the same",
+			onLabel("the flow file %s is started by the queue %q, and the label is for the queue %q. They must be the same",
 				file, queue, route)
 		}
 	case "t.cron":
 		schedule := normalCron(str("cron"))
 		if method != "post" {
-			onLabel("the flow %s runs on a schedule, which is answered at POST, and the function is labelled %s. Label it %q",
+			onLabel("the flow file %s runs on a schedule, which is answered at POST, and the label says %s. Label it %q",
 				file, strings.ToUpper(method), "POST /"+route)
 		}
 		switch {
 		case cron == "":
-			onCron("the flow %s runs on the schedule %q, and the function declares none, so the slice would count no scheduled job for it. "+
-				"Declare it on the function: cron = %q", file, schedule, schedule)
+			onCron("the flow file %s runs on the schedule %q, and the declaration sets none, so the slice would count no scheduled job for it. "+
+				"Set it: cron = %q", file, schedule, schedule)
 		case normalCron(cron) != schedule:
-			onCron("the function's cron is %q, and the flow's schedule step says %q. They must be the same", normalCron(cron), schedule)
+			onCron("the cron is %q, and the flow's schedule step says %q. They must be the same", normalCron(cron), schedule)
 		}
 	}
 	return out
