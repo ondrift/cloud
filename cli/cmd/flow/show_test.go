@@ -143,7 +143,7 @@ func TestShow_AnAnswerThePlatformRefusesIsSaidInItsWords(t *testing.T) {
 			"this version of the function is code, not a flow", "DRIFT-1003"},
 		{"a store that cannot be read", http.StatusServiceUnavailable,
 			`{"error":"artifact_store_unavailable","message":"the platform could not read the flow just now; try again"}`,
-			"temporarily unavailable", "DRIFT-1012"},
+			"the platform could not read the flow just now; try again", "DRIFT-1012"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			machine(t, true)

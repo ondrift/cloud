@@ -298,3 +298,29 @@ func TestARefusedRefundPrintsThePlatformSentenceAndExitsNonZero(t *testing.T) {
 		t.Error("the session was cleared on a refusal, as though the account were gone")
 	}
 }
+
+// The operator's OTHER refusal is a 503, payments unreachable, which the edge
+// relays verbatim precisely so the caller can tell a try-again from a real
+// failure. That sentence must reach the person too — answering it with the
+// maintenance message would tell them nothing was wrong when nothing was
+// deleted — and the command still exits non-zero.
+func TestAnUnreachablePaymentsAnswerPrintsThePlatformSentenceAndExitsNonZero(t *testing.T) {
+	loggedInAs(t, "alice")
+	sentence := "payments is unreachable: the wallet was not closed and nothing was deleted"
+	stubDeleteAPI(t, http.StatusServiceUnavailable, `{"error":"`+sentence+`"}`)
+
+	out, err := runDeleteE(t, "alice", "--yes")
+	if err == nil {
+		t.Fatalf("a 503 returned no error, so the process exits 0 and a script "+
+			"reads it as a completed delete:\n%s", out)
+	}
+	if !strings.Contains(out, sentence) {
+		t.Errorf("the platform's 503 sentence did not reach the person:\n%s", out)
+	}
+	if strings.Contains(out, common.MaintenanceMessage) {
+		t.Errorf("a refusal carrying the platform's own sentence was answered with the maintenance message:\n%s", out)
+	}
+	if common.GetUsername() != "alice" {
+		t.Error("the session was cleared on a refusal, as though the account were gone")
+	}
+}

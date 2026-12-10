@@ -383,12 +383,21 @@ func (e *APIError) message() string {
 	// 502/503/504 are the platform being UNAVAILABLE rather than broken —
 	// a maintenance window, a rolling restart, a dependency being upgraded.
 	// Told apart from a generic 500 because the user's next move differs: wait,
-	// rather than report it. Deliberately says nothing about WHICH component is
-	// unavailable; "the database is down" is our problem to know and theirs to
-	// be spared (philosophy.md: no infrastructure leakage).
+	// rather than report it. A body with no sentence of the platform's own gets
+	// the one maintenance message, which deliberately says nothing about WHICH
+	// component is unavailable; "the database is down" is our problem to know
+	// and theirs to be spared (philosophy.md: no infrastructure leakage).
+	//
+	// A body that DOES carry the platform's sentence is the platform speaking
+	// on purpose — the edge relays the operator's refusal verbatim so the
+	// caller can tell a try-again from a real failure — and that sentence is
+	// what reaches the person, not the maintenance message.
 	case e.Status == http.StatusBadGateway ||
 		e.Status == http.StatusServiceUnavailable ||
 		e.Status == http.StatusGatewayTimeout:
+		if e.Detail != "" {
+			return lead + ": " + e.Detail + "."
+		}
 		return lead + ": " + MaintenanceMessage
 
 	case e.Status >= 500:
