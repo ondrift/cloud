@@ -38,10 +38,12 @@ func GetCmd() *cobra.Command {
 			"  drift wallet history\n" +
 			"  drift wallet invoices\n" +
 			"  drift wallet invoice DR000042\n" +
-			"  drift wallet topup 10",
+			"  drift wallet topup 10\n" +
+			"  drift wallet billing\n" +
+			"  drift wallet billing set --country NL --email ada@example.com",
 		GroupID: "account",
 	}
-	cmd.AddCommand(getBalanceCmd(), getHistoryCmd(), getInvoicesCmd(), getInvoiceCmd(), getTopUpCmd())
+	cmd.AddCommand(getBalanceCmd(), getHistoryCmd(), getInvoicesCmd(), getInvoiceCmd(), getTopUpCmd(), getBillingCmd())
 	return cmd
 }
 

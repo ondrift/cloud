@@ -22,9 +22,14 @@ type fakeAPI struct {
 	// topUp answers POST /ops/wallet/topup.
 	topUpStatus int
 	topUpBody   string
-	balance     int64
-	exempt      bool
-	history     string
+	// billingGet answers GET /ops/wallet/billing; billingSet answers the PUT.
+	billingGetStatus int
+	billingGetBody   string
+	billingSetStatus int
+	billingSetBody   string
+	balance          int64
+	exempt           bool
+	history          string
 	// invoices answers GET /ops/wallet/invoices; invoiceStatus and invoiceBody
 	// answer GET /ops/wallet/invoices/<number>.
 	invoices      string
@@ -68,6 +73,22 @@ func (f *fakeAPI) serve(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(f.topUpStatus)
 		_, _ = w.Write([]byte(f.topUpBody))
+	})
+	mux.HandleFunc("GET /ops/wallet/billing", func(w http.ResponseWriter, r *http.Request) {
+		record(r)
+		w.Header().Set("Content-Type", "application/json")
+		if f.billingGetStatus != 0 {
+			w.WriteHeader(f.billingGetStatus)
+		}
+		_, _ = w.Write([]byte(f.billingGetBody))
+	})
+	mux.HandleFunc("PUT /ops/wallet/billing", func(w http.ResponseWriter, r *http.Request) {
+		record(r)
+		w.Header().Set("Content-Type", "application/json")
+		if f.billingSetStatus != 0 {
+			w.WriteHeader(f.billingSetStatus)
+		}
+		_, _ = w.Write([]byte(f.billingSetBody))
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -149,15 +170,21 @@ func TestEveryVerbSendsNoAccount(t *testing.T) {
 		balance: 500, history: `{"entries":[]}`, invoices: `{"invoices":[]}`,
 		topUpStatus: 201, topUpBody: `{"payment_id":"p1","status":"pending","pay_url":"https://pay.example/p1"}`,
 		invoiceStatus: 200, invoiceBody: `{"number":"DR000042"}`,
+		billingGetStatus: 200, billingGetBody: `{"account":"tester","version":1,"name":"A","address_lines":["1 Main St"],"postal_code":"1234","city":"Town","country":"NL","invoice_email":"a@b.c","at":"2026-12-01T10:00:00Z"}`,
+		billingSetStatus: 200, billingSetBody: `{"account":"tester","version":2,"name":"A","address_lines":["1 Main St"],"postal_code":"1234","city":"Town","country":"NL","invoice_email":"a@b.c","at":"2026-12-01T10:00:00Z"}`,
 	}
 	f.serve(t)
-	for _, args := range [][]string{{"balance"}, {"history"}, {"invoices"}, {"invoice", "DR000042"}, {"topup", "10"}} {
+	verbs := [][]string{
+		{"balance"}, {"history"}, {"invoices"}, {"invoice", "DR000042"}, {"topup", "10"},
+		{"billing"}, {"billing", "set", "--name", "A"},
+	}
+	for _, args := range verbs {
 		if _, err := run(t, args...); err != nil {
 			t.Fatalf("%v: %v", args, err)
 		}
 	}
-	if len(f.requests) != 5 {
-		t.Fatalf("expected 5 requests, got %d: %+v", len(f.requests), f.requests)
+	if len(f.requests) != len(verbs) {
+		t.Fatalf("expected %d requests, got %d: %+v", len(verbs), len(f.requests), f.requests)
 	}
 	for _, r := range f.requests {
 		if strings.Contains(r.Query, "account") || strings.Contains(r.Body, "account") {
@@ -540,5 +567,129 @@ func TestJSONFlagPrintsThePlatformsBytes(t *testing.T) {
 	var got map[string]any
 	if err := json.Unmarshal([]byte(out), &got); err != nil || got["balance_cents"] != float64(42) {
 		t.Errorf("--json printed %q (%v)", out, err)
+	}
+}
+
+const billingDoc = `{"account":"tester","version":3,"name":"Ada Lovelace","address_lines":["1 Main St","Suite 2"],"postal_code":"1234 AB","city":"Amsterdam","country":"NL","vat_id":"NL123456789B01","invoice_email":"ada@example.com","at":"2026-12-01T10:00:00Z"}`
+
+// `drift wallet billing` prints the details the platform holds, field by field.
+func TestBilling_PrintsTheDetailsThePlatformReturned(t *testing.T) {
+	f := &fakeAPI{billingGetStatus: 200, billingGetBody: billingDoc}
+	f.serve(t)
+	out, err := run(t, "billing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Ada Lovelace", "1 Main St", "Suite 2", "1234 AB", "Amsterdam", "NL", "NL123456789B01", "ada@example.com"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("billing output lacks %q:\n%s", want, out)
+		}
+	}
+	if r := f.requests[0]; r.Method != "GET" || r.Path != "/ops/wallet/billing" {
+		t.Errorf("billing asked %s %s", r.Method, r.Path)
+	}
+}
+
+// --json prints the platform's bytes, not a re-rendering of them.
+func TestBilling_JSONPrintsThePlatformsBytes(t *testing.T) {
+	f := &fakeAPI{billingGetStatus: 200, billingGetBody: billingDoc}
+	f.serve(t)
+	out, err := run(t, "billing", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal([]byte(out), &got); err != nil || got["version"] != float64(3) {
+		t.Errorf("--json printed %q (%v)", out, err)
+	}
+}
+
+// `billing set` sends exactly the flags the customer named, under the
+// platform's field names, and nothing else.
+func TestBillingSet_SendsExactlyTheFlagsGiven(t *testing.T) {
+	f := &fakeAPI{billingSetStatus: 200, billingSetBody: billingDoc}
+	f.serve(t)
+	_, err := run(t, "billing", "set",
+		"--name", "Ada Lovelace",
+		"--address", "1 Main St",
+		"--address", "Suite 2",
+		"--postal-code", "1234 AB",
+		"--city", "Amsterdam",
+		"--country", "NL",
+		"--vat-id", "NL123456789B01",
+		"--email", "ada@example.com",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.requests) != 1 {
+		t.Fatalf("expected 1 request, got %+v", f.requests)
+	}
+	r := f.requests[0]
+	if r.Method != "PUT" || r.Path != "/ops/wallet/billing" {
+		t.Errorf("billing set sent %s %s", r.Method, r.Path)
+	}
+	want := `{"name":"Ada Lovelace","address_lines":["1 Main St","Suite 2"],"postal_code":"1234 AB","city":"Amsterdam","country":"NL","vat_id":"NL123456789B01","invoice_email":"ada@example.com"}`
+	if r.Body != want {
+		t.Errorf("the api was sent %s, want %s", r.Body, want)
+	}
+}
+
+// Only the named flags cross the wire, and the platform answers a subset as it
+// answers any set that leaves a field out: every field but the VAT ID is
+// required, so the refusal reaches the person in the platform's own words.
+func TestBillingSet_AGivenSubsetSendsOnlyThatSubset(t *testing.T) {
+	f := &fakeAPI{billingSetStatus: 400, billingSetBody: `{"error":"address needs at least one line"}`}
+	f.serve(t)
+	_, err := run(t, "billing", "set", "--name", "Ada Lovelace", "--email", "ada@example.com")
+	if err == nil {
+		t.Fatal("a subset was accepted: every field but the VAT ID is required")
+	}
+	if !strings.Contains(err.Error(), "address needs at least one line") {
+		t.Errorf("the platform's reason was lost: %v", err)
+	}
+	want := `{"name":"Ada Lovelace","invoice_email":"ada@example.com"}`
+	if r := f.requests[0]; r.Body != want {
+		t.Errorf("the api was sent %s, want %s", r.Body, want)
+	}
+}
+
+// A refusal from the platform reaches the person in the platform's own words.
+func TestBillingSet_ARefusalKeepsThePlatformsWords(t *testing.T) {
+	f := &fakeAPI{billingSetStatus: 400, billingSetBody: `{"error":"wallet: billing details are not in form: country must be a two-letter code"}`}
+	f.serve(t)
+	_, err := run(t, "billing", "set", "--country", "Netherlands")
+	if err == nil {
+		t.Fatal("a refused billing set returned no error")
+	}
+	if !strings.Contains(err.Error(), "country must be a two-letter code") {
+		t.Errorf("the platform's reason was lost: %v", err)
+	}
+}
+
+// So does a refusal to read: an account with no details is told, in the
+// platform's words, how to set them.
+func TestBilling_ARefusalKeepsThePlatformsWords(t *testing.T) {
+	f := &fakeAPI{billingGetStatus: 404, billingGetBody: `{"error":"this account has no billing details; set them with PUT /ops/wallet/billing"}`}
+	f.serve(t)
+	_, err := run(t, "billing")
+	if err == nil {
+		t.Fatal("a 404 returned no error")
+	}
+	if !strings.Contains(err.Error(), "set them with PUT /ops/wallet/billing") {
+		t.Errorf("the platform's reason was lost: %v", err)
+	}
+}
+
+// A saved set says what the platform stored, by version.
+func TestBillingSet_PrintsTheStoredVersion(t *testing.T) {
+	f := &fakeAPI{billingSetStatus: 200, billingSetBody: billingDoc}
+	f.serve(t)
+	out, err := run(t, "billing", "set", "--name", "Ada Lovelace")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "version 3") {
+		t.Errorf("a saved set printed %q, want it to name version 3", out)
 	}
 }

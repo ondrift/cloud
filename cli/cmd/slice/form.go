@@ -1292,6 +1292,14 @@ func runForm(f *shapeForm) (declaredShape, string, bool, error) {
 
 	prices := make(chan priceResult, 8)
 	var debounce *time.Timer
+	// Stopped on the way out, so a price is never asked for after the form has
+	// closed: the request would go out against whatever the api address is by
+	// then, and its answer has nobody left to read it.
+	defer func() {
+		if debounce != nil {
+			debounce.Stop()
+		}
+	}()
 	// repriceSoon waits for typing to stop before asking. Every keystroke would
 	// otherwise be a round trip, and the answer to a shape three characters ago
 	// is not worth the request that fetched it.
