@@ -38,12 +38,16 @@ func TestAPIError_StatusMessages(t *testing.T) {
 		{"400 no detail no raw", APIError{Op: "deploy", Status: 400}, "rejected"},
 		{"500 with detail", APIError{Op: "deploy", Status: 500, Detail: "db down"}, "db down"},
 		{"500 no detail", APIError{Op: "deploy", Status: 500}, "having trouble"},
-		// 503 deliberately DISCARDS the server's detail rather than echoing it.
-		// This case used to assert the opposite. A 5xx detail is written for an
-		// operator ("overloaded", "db down") and reaches a user who can do
-		// nothing with it except learn our architecture; unavailability is the
-		// one status where the honest message is the same every time.
-		{"503 ignores the server detail", APIError{Op: "deploy", Status: 503, Detail: "db down"}, "temporarily unavailable"},
+		// A 5xx whose body carries the platform's own sentence prints that
+		// sentence: the edge relays the operator's refusal verbatim so the
+		// caller can tell a try-again from a real failure, and answering it
+		// with the maintenance message would be false there. A 5xx with no
+		// sentence in its body is a maintenance window and gets the one
+		// maintenance message.
+		{"502 with detail", APIError{Op: "deploy", Status: 502, Detail: "operator unreachable"}, "operator unreachable"},
+		{"503 with detail", APIError{Op: "deploy", Status: 503, Detail: "payments is unreachable: the wallet was not closed and nothing was deleted"}, "nothing was deleted"},
+		{"504 with detail", APIError{Op: "deploy", Status: 504, Detail: "the platform did not answer in time"}, "did not answer in time"},
+		{"503 no detail", APIError{Op: "deploy", Status: 503}, "temporarily unavailable"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
