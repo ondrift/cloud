@@ -385,13 +385,18 @@ func TestBillingSet_SendsExactlyTheFlagsGiven(t *testing.T) {
 	}
 }
 
-// A field not given is not sent as empty: the platform keeps what it has by
-// versioning, so only the named fields cross the wire.
+// Only the named flags cross the wire, and the platform answers a subset as it
+// answers any set that leaves a field out: every field but the VAT ID is
+// required, so the refusal reaches the person in the platform's own words.
 func TestBillingSet_AGivenSubsetSendsOnlyThatSubset(t *testing.T) {
-	f := &fakeAPI{billingSetStatus: 200, billingSetBody: billingDoc}
+	f := &fakeAPI{billingSetStatus: 400, billingSetBody: `{"error":"address needs at least one line"}`}
 	f.serve(t)
-	if _, err := run(t, "billing", "set", "--name", "Ada Lovelace", "--email", "ada@example.com"); err != nil {
-		t.Fatal(err)
+	_, err := run(t, "billing", "set", "--name", "Ada Lovelace", "--email", "ada@example.com")
+	if err == nil {
+		t.Fatal("a subset was accepted: every field but the VAT ID is required")
+	}
+	if !strings.Contains(err.Error(), "address needs at least one line") {
+		t.Errorf("the platform's reason was lost: %v", err)
 	}
 	want := `{"name":"Ada Lovelace","invoice_email":"ada@example.com"}`
 	if r := f.requests[0]; r.Body != want {

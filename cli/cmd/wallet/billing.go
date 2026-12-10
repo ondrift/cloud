@@ -37,8 +37,9 @@ type billingDetails struct {
 
 // billingSetRequest is what PUT /ops/wallet/billing carries. Every field is
 // omitempty: a flag the customer did not give is not sent at all, never as an
-// empty value, because the platform versions the details and the new version
-// holds exactly the set that was sent.
+// empty value. The platform stores each set as a new, complete version of the
+// details and requires every field but the VAT ID, so a set that leaves a
+// field out is refused.
 type billingSetRequest struct {
 	Name         string   `json:"name,omitempty"`
 	AddressLines []string `json:"address_lines,omitempty"`
@@ -61,7 +62,7 @@ func getBillingCmd() *cobra.Command {
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		Example: "  drift wallet billing\n" +
-			"  drift wallet billing set --name \"Ada Lovelace\" --country NL --email ada@example.com",
+			"  drift wallet billing set --name \"Ada Lovelace\" --address \"1 Main St\" --postal-code \"1234 AB\" --city Amsterdam --country NL --vat-id NL123456789B01 --email ada@example.com",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			body, err := call("GET", "/ops/wallet/billing", nil, nil, "read your billing details")
 			if err != nil {
@@ -106,9 +107,9 @@ func getBillingSetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "set",
 		Short: "Set the billing details the platform holds for you",
-		Long: "Sends the billing details you name to the platform, which stores them as a\n" +
-			"new version of your details. Only the flags you give are sent: a field you\n" +
-			"do not name is not sent at all, never as an empty value.\n\n" +
+		Long: "Sends the billing details to the platform, which stores them as a new\n" +
+			"version of your details. Each set writes a complete new version, so name\n" +
+			"every field but the VAT ID: a set that leaves a field out is refused.\n\n" +
 			"Whether the details are in form (the country a two-letter code, the VAT ID\n" +
 			"its country's shape) is the platform's to say; its refusal is printed in its\n" +
 			"own words.",
