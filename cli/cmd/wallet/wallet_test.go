@@ -346,6 +346,15 @@ func TestFormatRateBP_PrintsBasisPointsAsAnExactPercent(t *testing.T) {
 	}
 }
 
+// The topup help names the VAT breakdown, so the line the command prints is
+// not a surprise in its own documentation.
+func TestTopUp_HelpMentionsTheVATBreakdown(t *testing.T) {
+	long := getTopUpCmd().Long
+	if !strings.Contains(long, "VAT breakdown") {
+		t.Errorf("the topup help does not mention the VAT breakdown:\n%s", long)
+	}
+}
+
 func TestJSONFlagPrintsThePlatformsBytes(t *testing.T) {
 	f := &fakeAPI{balance: 42}
 	f.serve(t)

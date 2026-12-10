@@ -190,7 +190,9 @@ func getTopUpCmd() *cobra.Command {
 		Use:   "topup <euros>",
 		Short: "Add euros to your balance",
 		Long: "Starts a top-up of the amount you give, in euros, and prints where to pay.\n" +
-			"The balance moves when the payment is confirmed, not when you run this.\n\n" +
+			"A reply that carries a VAT breakdown prints it before where to pay; a reply\n" +
+			"without one prints none. The balance moves when the payment is confirmed,\n" +
+			"not when you run this.\n\n" +
 			"The smallest top-up is the platform's to say; if the amount is too small the\n" +
 			"refusal tells you what it is.",
 		Args:         cobra.ExactArgs(1),
