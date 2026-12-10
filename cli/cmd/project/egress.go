@@ -89,23 +89,22 @@ func applyEgress(m *Manifest) error {
 // desiredEgress folds the Driftfile's egress block into the
 // (mode, hosts) tuple the rest of this file works in, and reports
 // whether the file declares one at all. An absent block declares
-// nothing. A present block reads its mode the way the platform
-// does: an absent mode with a hosts key is an allowlist of those
-// hosts (an empty hosts list included, an allowlist of nothing),
-// and an absent mode with no hosts key is the default, "open".
+// nothing; a present block that names `hosts` without a `mode` is
+// an allowlist of those hosts, and one with neither is the
+// default, "open".
 func desiredEgress(m *Manifest) (mode string, hosts []string, declared bool) {
 	if !m.Slice().Has("edge", "egress") {
 		return "", nil, false
 	}
 	mode = strings.ToLower(strings.TrimSpace(m.Slice().Str("edge", "egress", "mode")))
+	hosts = append(hosts, m.Slice().Strings("edge", "egress", "hosts")...)
 	if mode == "" {
-		if m.Slice().Has("edge", "egress", "hosts") {
+		if len(hosts) > 0 {
 			mode = "allowlist"
 		} else {
 			mode = "open"
 		}
 	}
-	hosts = append(hosts, m.Slice().Strings("edge", "egress", "hosts")...)
 	return mode, hosts, true
 }
 
