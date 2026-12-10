@@ -16,6 +16,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -185,5 +188,113 @@ func TestTheFlagHelpNamesTheSurvivingGate(t *testing.T) {
 	help := cmd.Flags().Lookup("yes").Usage
 	if !strings.Contains(help, "must still match") {
 		t.Errorf("--yes help does not name the surviving gate: %q", help)
+	}
+}
+
+// oneRequest records what the api was sent, so a test can say what crossed
+// the wire.
+type oneRequest struct {
+	Method, Path, Query, Body string
+}
+
+// stubDeleteAPI serves DELETE /ops/account with the given status and body and
+// records the request, answering as the platform does.
+func stubDeleteAPI(t *testing.T, status int, body string) *[]oneRequest {
+	t.Helper()
+	var reqs []oneRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		reqs = append(reqs, oneRequest{r.Method, r.URL.Path, r.URL.RawQuery, string(b)})
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	prev := common.APIBaseURL
+	common.APIBaseURL = srv.URL
+	t.Cleanup(func() { common.APIBaseURL = prev })
+	return &reqs
+}
+
+// captureStdout runs fn with os.Stdout piped and returns what it printed.
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	stdout := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe: %v", err)
+	}
+	os.Stdout = w
+	fn()
+	_ = w.Close()
+	os.Stdout = stdout
+	var buf bytes.Buffer
+	_, _ = buf.ReadFrom(r)
+	return buf.String()
+}
+
+// The warning runs BEFORE the prompts and tells the truth about money: the
+// balance goes back to the payments it came from, and invoices and the
+// ledger outlive the account for the legal period.
+func TestTheWarningSaysWhereTheBalanceGoesAndWhatIsKept(t *testing.T) {
+	out := captureStdout(t, func() { printAccountDeleteWarning("alice") })
+	for _, want := range []string{
+		"refunded", "payments it came from",
+		"invoices", "ledger", "legal period",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the warning before the prompts lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+// A delete that refunded money prints the amount, and the request it made
+// named no account: the session is the account.
+func TestADeleteThatRefundedPrintsTheAmountAndNamesNoAccount(t *testing.T) {
+	loggedInAs(t, "alice")
+	reqs := stubDeleteAPI(t, http.StatusOK, `{"refunded_cents":2050,"forfeited_cents":0}`)
+
+	out, err := runDeleteE(t, "alice", "--yes")
+	if err != nil {
+		t.Fatalf("the delete failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "Refunded €20.50 to the payments it came from.") {
+		t.Errorf("the refunded amount was not printed:\n%s", out)
+	}
+	var deletes []oneRequest
+	for _, rq := range *reqs {
+		if rq.Method == http.MethodDelete && rq.Path == "/ops/account" {
+			deletes = append(deletes, rq)
+		}
+	}
+	if len(deletes) != 1 {
+		t.Fatalf("expected 1 DELETE /ops/account, got %d: %+v", len(deletes), *reqs)
+	}
+	for _, rq := range deletes {
+		if rq.Body != "" || strings.Contains(rq.Query, "account") || strings.Contains(rq.Body, "alice") {
+			t.Errorf("the delete request named an account: %+v", rq)
+		}
+	}
+}
+
+// A refund that could not be made is a refusal: the platform's own sentence
+// reaches the person, the command exits non-zero, and nothing is deleted.
+func TestARefusedRefundPrintsThePlatformSentenceAndExitsNonZero(t *testing.T) {
+	loggedInAs(t, "alice")
+	sentence := "the account stays open: 900 cents the customer paid cannot be refunded " +
+		"to the payments they came from, and stay on the balance to spend or to refund later"
+	stubDeleteAPI(t, http.StatusConflict, `{"account":"alice","left_cents":900,"unrefundable_cents":900,`+
+		`"error":"`+sentence+`","what_to_do":"nothing was deleted: spend or refund the remaining balance, then delete the account again"}`)
+
+	out, err := runDeleteE(t, "alice", "--yes")
+	if err == nil {
+		t.Fatalf("a refused refund returned no error, so the process exits 0 and a script "+
+			"reads it as a completed delete:\n%s", out)
+	}
+	if !strings.Contains(out, sentence) {
+		t.Errorf("the platform's sentence did not reach the person:\n%s", out)
+	}
+	if common.GetUsername() != "alice" {
+		t.Error("the session was cleared on a refusal, as though the account were gone")
 	}
 }
