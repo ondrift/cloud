@@ -276,7 +276,10 @@ type dfFunction struct {
 	Label      string         `hcl:"trigger,label"`
 	LabelRange hcl.Range      `hcl:"trigger,label_range"`
 	Handler    hcl.Expression `hcl:"handler,optional"`
-	Flow       hcl.Expression `hcl:"flow,optional"`
+	// Flow is read only to refuse it with the flow block to write: a function names a
+	// handler, and a flow is a block of its own. For a function that came from a flow block
+	// it holds the block's `file`.
+	Flow       hcl.Expression `hcl:"flow,optional" format:"-"`
 	Response   hcl.Expression `hcl:"response,optional"`
 	Concurrent hcl.Expression `hcl:"concurrent,optional"`
 	Stream     hcl.Expression `hcl:"stream,optional"`

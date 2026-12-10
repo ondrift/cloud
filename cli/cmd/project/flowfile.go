@@ -23,9 +23,8 @@ package project
 //
 // A flow block compiles to the entry a function block does, with a `flow` key in
 // place of a `handler`, so the document, the plan and the platform see one kind of
-// slot. The first way a flow was declared, a function block that names its flow
-// with `flow = "..."`, still compiles to the same entry and says once that it is
-// deprecated (flowOnAFunction).
+// slot. A function block takes no `flow`: that was the first way a flow was declared,
+// and it is refused with the block to write.
 //
 // Whatever else is wrong with a flow is the platform's to say, at `drift plan` and
 // at deploy, and it says it with the same words wherever the flow came from.
@@ -52,17 +51,6 @@ const maxFlowFileBytes = 256 << 10
 
 // flowBlockExample is how a flow is declared, for the messages that send someone to it.
 const flowBlockExample = `flow "POST /orders" { file = "flows/orders.flow.json" memory = "16MiB" }`
-
-// flowOnAFunction is the spelling a flow was first declared with: a function block that
-// names its flow where it would name a handler. A flow is a block of its own now, so the
-// two kinds of slot are told apart where they are written. The old spelling still works
-// and says so once.
-var flowOnAFunction = common.Deprecation{
-	Old:         "a function block with flow =",
-	New:         "a flow block with file =",
-	RemoveAfter: "the next release",
-	Because:     "A flow is declared as " + flowBlockExample + ".",
-}
 
 // ErrNoFlowSchema is returned when this machine has never fetched the flow format,
 // so a flow file cannot be checked. It is the flow format's DRIFT-1008, and has the

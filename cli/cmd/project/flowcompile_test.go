@@ -78,8 +78,27 @@ func signsInWith(secret string) string {
 }
 
 // flowProject lays a project out: its Driftfile and the files beside it, and returns
-// the Driftfile's path. function is the body of the one function block.
+// the Driftfile's path. body is the attributes of the one flow block beyond its memory.
 func flowProject(t *testing.T, label, body string, files map[string]string) string {
+	t.Helper()
+	driftfile := `slice "shop" {}
+
+atomic {
+  backend "default" {
+    flow "` + label + `" {
+      memory = "16MiB"
+` + body + `
+    }
+  }
+}
+`
+	return flowProjectFile(t, driftfile, files)
+}
+
+// functionProject is flowProject for a function block: the way a flow was first declared
+// is a function block that names a flow, and what a function block may not hold is tried
+// with it.
+func functionProject(t *testing.T, label, body string, files map[string]string) string {
 	t.Helper()
 	driftfile := `slice "shop" {}
 
@@ -117,7 +136,7 @@ func compileFlow(t *testing.T, label, body, flow string) string {
 	return ""
 }
 
-const ordersFlowAttr = `      flow = "flows/orders.flow.json"`
+const ordersFlowAttr = `      file = "flows/orders.flow.json"`
 
 func mustContain(t *testing.T, got string, wants ...string) {
 	t.Helper()
@@ -230,8 +249,8 @@ func TestCompile_TheLabelMustAgreeWithTheStepThatStartsTheFlow(t *testing.T) {
 				t.Fatal("a function that disagrees with its flow was accepted")
 			}
 			mustContain(t, got, tc.want...)
-			if !strings.Contains(got, `function "`+tc.label+`"`) {
-				t.Errorf("the refusal does not name the function %q:\n%s", tc.label, got)
+			if !strings.Contains(got, `flow "`+tc.label+`"`) {
+				t.Errorf("the refusal does not name the flow %q:\n%s", tc.label, got)
 			}
 		})
 	}
@@ -308,23 +327,22 @@ func TestCompile_AFlowMayReadOnlyWhatItsFunctionDeclares(t *testing.T) {
 			if got == "" {
 				t.Fatal("a flow that reads what its function does not declare was accepted")
 			}
-			mustContain(t, got, append(tc.want, `function "POST /orders"`, "flows/orders.flow.json")...)
+			mustContain(t, got, append(tc.want, `flow "POST /orders"`, "flows/orders.flow.json")...)
 		})
 	}
 }
 
-// ─── what a flow function may not say ────────────────────────────────────────
+// ─── what a flow may not say ─────────────────────────────────────────────────
 
-// Only a Go function can be concurrent, and a flow is a Node function.
-func TestCompile_AFlowIsNeverConcurrent(t *testing.T) {
-	got := compileFlow(t, "POST /orders", ordersFlowAttr+"\n      concurrent = true", flowDoc(httpTrigger("POST", "")))
-	if got == "" {
-		t.Fatal("a concurrent flow was accepted")
-	}
-	mustContain(t, got, `function "POST /orders"`, "concurrent", "flow", "Go")
-
-	if got := compileFlow(t, "POST /orders", ordersFlowAttr+"\n      concurrent = false", flowDoc(httpTrigger("POST", ""))); got != "" {
-		t.Errorf("concurrent = false says what is true of every flow, and was refused:\n%s", got)
+// Only a Go function can be concurrent, and a flow is a Node function, so a flow has no use for
+// the word, whichever way it says it.
+func TestCompile_AFlowTakesNoConcurrent(t *testing.T) {
+	for _, v := range []string{"true", "false"} {
+		got := compileFlow(t, "POST /orders", ordersFlowAttr+"\n      concurrent = "+v, flowDoc(httpTrigger("POST", "")))
+		if got == "" {
+			t.Fatalf("a flow that says concurrent = %s was accepted", v)
+		}
+		mustContain(t, got, `flow "POST /orders"`, "a flow takes no concurrent", "Node function", "Go")
 	}
 }
 
@@ -343,26 +361,25 @@ func TestCompile_AFlowTakesNothingThatBuildsOrGuardsCode(t *testing.T) {
 			if got == "" {
 				t.Fatalf("a flow was accepted with %s", name)
 			}
-			mustContain(t, got, `function "POST /orders"`, "flow")
+			mustContain(t, got, `flow "POST /orders"`, "a flow takes no")
 		})
 	}
 }
 
-// A function is served by a handler or by a flow, and exactly one.
-func TestCompile_AFunctionIsServedByAHandlerOrAFlowAndNotBoth(t *testing.T) {
+// A flow is served by its file and by nothing else: a handler beside it is refused, and a
+// flow with no file is refused with the line to write.
+func TestCompile_AFlowIsServedByItsFileAndNotAHandler(t *testing.T) {
 	both := compileFlow(t, "POST /orders", ordersFlowAttr+"\n      handler = \"PostOrders\"", flowDoc(httpTrigger("POST", "")))
 	if both == "" {
-		t.Fatal("a function with a handler and a flow was accepted")
+		t.Fatal("a flow with a handler was accepted")
 	}
-	mustContain(t, both, `function "POST /orders"`, "handler", "flow")
+	mustContain(t, both, `flow "POST /orders"`, "a flow takes no handler")
 
-	withFlowFormat(t)
-	path := flowProject(t, "POST /orders", "", map[string]string{"flows/orders.flow.json": flowDoc(httpTrigger("POST", ""))})
-	_, err := CompileDriftfile(path)
-	if err == nil {
-		t.Fatal("a function with neither a handler nor a flow was accepted")
+	none := compileFlow(t, "POST /orders", "", flowDoc(httpTrigger("POST", "")))
+	if none == "" {
+		t.Fatal("a flow with no file was accepted")
 	}
-	mustContain(t, err.Error(), `function "POST /orders"`, "handler", "flow")
+	mustContain(t, none, `flow "POST /orders"`, "names the file its steps are in", `file = "flows/orders.flow.json"`)
 }
 
 // ─── the path of the file ────────────────────────────────────────────────────
@@ -390,9 +407,9 @@ func TestCompile_AFlowFileIsAFileOfTheFlowsFolderAndNothingElse(t *testing.T) {
 			mustWrite(t, filepath.Join(dir, "sibling", "Driftfile"), `slice "shop" {}
 atomic {
   backend "default" {
-    function "POST /orders" {
+    flow "POST /orders" {
       memory = "16MiB"
-      flow = "`+strings.ReplaceAll(path, `\`, `\\`)+`"
+      file = "`+strings.ReplaceAll(path, `\`, `\\`)+`"
     }
   }
 }
@@ -402,7 +419,7 @@ atomic {
 			if err == nil {
 				t.Fatalf("the flow path %q was accepted", path)
 			}
-			mustContain(t, err.Error(), `function "POST /orders"`, "flow", "flows/")
+			mustContain(t, err.Error(), `flow "POST /orders"`, "flow", "flows/")
 		})
 	}
 }
@@ -494,7 +511,7 @@ func TestCompile_AFlowFileThatIsNotShapedAsAFlowIsRefusedWithItsPlace(t *testing
 			if got == "" {
 				t.Fatal("a flow that is not shaped as one was accepted")
 			}
-			mustContain(t, got, append(tc.want, "flows/orders.flow.json", `function "POST /orders"`)...)
+			mustContain(t, got, append(tc.want, "flows/orders.flow.json", `flow "POST /orders"`)...)
 		})
 	}
 }
@@ -505,19 +522,19 @@ const twoOnOneFlow = `slice "shop" {}
 
 atomic {
   backend "default" {
-    function "POST /orders" {
-      flow   = "flows/orders.flow.json"
+    flow "POST /orders" {
+      file   = "flows/orders.flow.json"
       memory = "16MiB"
     }
-    function "POST /orders-v2" {
-      flow   = "flows/orders.flow.json"
+    flow "POST /orders-v2" {
+      file   = "flows/orders.flow.json"
       memory = "16MiB"
     }
   }
 }
 `
 
-// A flow may serve two routes: each function is held to the flow on its own.
+// A flow file may serve two routes: each block is held to the flow on its own.
 func TestCompile_OneFlowFileMayServeTwoFunctionsThatBothAgreeWithIt(t *testing.T) {
 	withFlowFormat(t)
 	path := flowProjectFile(t, twoOnOneFlow, map[string]string{"flows/orders.flow.json": flowDoc(httpTrigger("POST", ""))})
@@ -539,9 +556,9 @@ func TestCompile_OneFlowFileServingTwoFunctionsRefusesTheOneThatDisagrees(t *tes
 	if err == nil {
 		t.Fatal("a function that disagrees with the flow it shares was accepted")
 	}
-	mustContain(t, err.Error(), `function "GET /orders-v2"`, "POST", "GET")
-	if strings.Contains(err.Error(), `function "POST /orders":`) {
-		t.Errorf("the function that agrees is named in the refusal:\n%s", err)
+	mustContain(t, err.Error(), `flow "GET /orders-v2"`, "POST", "GET")
+	if strings.Contains(err.Error(), `flow "POST /orders":`) {
+		t.Errorf("the flow that agrees is named in the refusal:\n%s", err)
 	}
 }
 
@@ -568,8 +585,8 @@ func TestCompile_AFlowInABackendWithAFolderDoesNotInheritTheFolder(t *testing.T)
 atomic {
   backend "svc" {
     dir = "svc"
-    function "POST /orders" {
-      flow   = "flows/orders.flow.json"
+    flow "POST /orders" {
+      file   = "flows/orders.flow.json"
       memory = "16MiB"
     }
   }

@@ -412,10 +412,11 @@ func (c *compiler) compileFunction(p dfFunction, ptr string) Node {
 	// derives from the flow how it is guarded and answered, so it takes none of what builds
 	// and guards code.
 	//
-	// A function block that names a flow in place of its handler is the way a flow was first
-	// declared. It still compiles to the same entry, and says once that the flow block is the
-	// way to write it.
-	isFlow := p.block || present(p.Flow)
+	// A function block takes no `flow`. That was the first way a flow was declared, a function
+	// that names a flow file where it would name a handler, and a flow is a block of its own
+	// now. The attribute is read only to be refused with the block to write, and the function
+	// is then not also told that it names no handler.
+	isFlow := p.block
 	switch {
 	case p.block:
 		if present(p.Handler) {
@@ -428,19 +429,14 @@ func (c *compiler) compileFunction(p dfFunction, ptr string) Node {
 		}
 		c.refuseWhatAFlowTakesNoneOf(p, what)
 		p.Concurrent = nil // refused above
-	case isFlow && present(p.Handler):
-		c.ev.errorf(p.Flow.Range(), "Handler and flow",
-			"%s names both a handler and a flow. A function is served by one of them: handler = \"PostRPC\" for code. "+
-				"A flow built from steps is declared with a flow block instead: %s.", what, flowBlockExample)
-		isFlow = false // the refusal is made, and the handler is read as it is
-	case isFlow:
-		flowOnAFunction.Warn()
-		c.refuseWhatAFlowTakesNoneOf(p, what)
+	case present(p.Flow):
+		c.ev.errorf(p.Flow.Range(), "A flow is a block of its own",
+			"%s: flow is not an attribute of a function, which names a handler. A flow built from steps is declared with a flow block instead: %s.", what, flowBlockExample)
 	}
 	if h, ok := c.ev.str(p.Handler, what+": handler"); ok {
 		entry["handler"] = h
 		c.at(ptr+"/handler", p.Handler.Range(), what)
-	} else if !present(p.Handler) && !isFlow {
+	} else if !present(p.Handler) && !isFlow && !present(p.Flow) {
 		c.ev.errorf(p.DefRange, "Missing handler",
 			"%s names what serves it: handler = \"PostRPC\". A flow built from steps is declared with a flow block instead: %s.", what, flowBlockExample)
 	}
@@ -455,11 +451,6 @@ func (c *compiler) compileFunction(p dfFunction, ptr string) Node {
 		c.crons++
 	}
 	if b, ok := c.ev.boolean(p.Concurrent, what+": concurrent"); ok {
-		if isFlow && b {
-			c.ev.errorf(p.Concurrent.Range(), "Not for a flow",
-				"%s: a flow runs as a Node function, and a concurrent function runs Go in this release. "+
-					"Remove concurrent, or serve the function with a handler written in Go.", what)
-		}
 		entry["concurrent"] = b
 		c.at(ptr+"/concurrent", p.Concurrent.Range(), what)
 	}
@@ -496,17 +487,9 @@ func (c *compiler) compileFunction(p dfFunction, ptr string) Node {
 }
 
 // holdsFlowsOnly reports whether a backend declares slots served by flows and
-// nothing else: no handler and no worker, so no source.
+// nothing else: no function and no worker, so no source.
 func holdsFlowsOnly(el dfBackend) bool {
-	if len(el.Workers) > 0 || len(el.Functions)+len(el.Flows) == 0 {
-		return false
-	}
-	for _, f := range el.Functions {
-		if !present(f.Flow) || present(f.Handler) {
-			return false
-		}
-	}
-	return true
+	return len(el.Flows) > 0 && len(el.Functions) == 0 && len(el.Workers) == 0
 }
 
 // refuseWhatAFlowTakesNoneOf refuses the attributes that build, answer or guard a
@@ -521,11 +504,7 @@ func (c *compiler) refuseWhatAFlowTakesNoneOf(p dfFunction, what string) {
 		{"dir", p.Dir, "a flow has no source folder"},
 		{"stream", p.Stream, "a flow is answered in one reply"},
 		{"response", p.Response, "the platform's own runtime writes a flow's replies, and its reply step says what they hold"},
-	}
-	if p.block {
-		// A function block that names a flow may say concurrent = false, which changes nothing;
-		// a flow block has no use for the word at all.
-		refused = append(refused, refusal{"concurrent", p.Concurrent, "a flow runs as a Node function, and only a Go function can be concurrent"})
+		{"concurrent", p.Concurrent, "a flow runs as a Node function, and only a Go function can be concurrent"},
 	}
 	for _, a := range refused {
 		if present(a.expr) {
@@ -538,22 +517,18 @@ func (c *compiler) refuseWhatAFlowTakesNoneOf(p dfFunction, what string) {
 	}
 }
 
-// flowFunction reads the flow file a function names and holds the function to it:
-// the file has the shape the platform's flow format gives, the function's label
-// agrees with the step that starts it, and the function declares every secret and
+// flowFunction reads the flow file a flow block names and holds the block to it:
+// the file has the shape the platform's flow format gives, the block's label
+// agrees with the step that starts it, and the block declares every secret and
 // variable the flow reads. Whatever else is wrong with the flow is the platform's
 // to say, at `drift plan` and at deploy.
 //
 // The file is read from the laptop, so its path is held to a file of the flows
 // folder before anything is opened.
 func (c *compiler) flowFunction(entry Node, p dfFunction, ptr, what, method, route string) {
-	// A flow block names its file with `file`; a function block names it with `flow`. The
-	// entry says `flow` either way, and the declaration is what the messages call it.
-	attr, declaration := "flow", "function"
-	if p.block {
-		attr, declaration = "file", "flow"
-	}
-	rel, ok := c.ev.str(p.Flow, what+": "+attr)
+	// The block names its file with `file`, and the entry the compile makes of it says `flow`.
+	const declaration = "flow"
+	rel, ok := c.ev.str(p.Flow, what+": file")
 	if !ok {
 		return
 	}

@@ -171,9 +171,6 @@ var formatDocs = map[string]formatDoc{
 	"atomic.backend.function.handler": {typ: tString, doc: "The callable in the backend's source that " +
 		"serves it: `PostRPC`, `handle_order`, `createBoard`. A function names this and nothing else: a function " +
 		"built from steps is a flow block."},
-	"atomic.backend.function.flow": {typ: tString, doc: "Deprecated: write a flow block, which takes `file` where this " +
-		"took `flow`. The path, relative to the Driftfile, of a flow file named in place of a handler, such as " +
-		"`flows/orders.flow.json`. It still declares the same flow, and says once that it is deprecated."},
 	"atomic.backend.function.memory": {typ: tSize, required: true, doc: "The memory it books, from 8MiB to 256MiB (16MiB in " +
 		"a compiled language). It is the function's own pool and what it is billed at; `drift size` rewrites it " +
 		"from what the slice measured."},

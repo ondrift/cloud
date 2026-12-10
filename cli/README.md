@@ -95,7 +95,7 @@ flow "POST /orders" {
 
 The flow's label must agree with the step that starts the flow, and the flow must declare every secret and variable the file reads. `drift file lint`, `drift plan` and `drift apply` refuse a file that disagrees, naming both sides. A schedule is the exception: its flow declares `cron`, equal to the file's own, and no other kind of flow may. A flow takes no `handler`, `dir`, `stream`, `response`, `concurrent` or `auth`.
 
-The first spelling of a flow, a `function` block with `flow = "flows/orders.flow.json"` where a handler would go, still works and says once that it is deprecated.
+A `function` block takes no `flow`: a flow is a block of its own, and a function that names one is refused with the block to write.
 
 | Command | Description |
 |---------|-------------|

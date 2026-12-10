@@ -1,95 +1,53 @@
 package project
 
 import (
-	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/ondrift/cloud/cli/common"
 )
 
 // A flow is a block of its own, beside a backend's function blocks. These tests hold what
-// that means: it compiles to the entry a function does, it is held to its file the way a
-// function that named a flow always was, it takes none of what builds and guards code, and
-// the spelling it replaced still works and says so.
+// that means: it compiles to the entry of a slot like a function's, it is held to its file,
+// it takes none of what builds and guards code, and a function block takes no flow. The
+// helpers, flowProject and compileFlow, are in flowcompile_test.go.
 
-// blockProject lays out a project whose one backend holds one flow block. body is the
-// block's attributes beyond its memory.
-func blockProject(t *testing.T, label, body string, files map[string]string) string {
-	t.Helper()
-	return flowProjectFile(t, `slice "shop" {}
+// ─── what a flow block compiles to ───────────────────────────────────────────
 
-atomic {
-  backend "default" {
-    flow "`+label+`" {
-      memory = "16MiB"
-`+body+`
-    }
-  }
-}
-`, files)
-}
-
-const ordersFileAttr = `      file = "flows/orders.flow.json"`
-
-func blockRefusal(t *testing.T, label, body, flow string) string {
-	t.Helper()
-	withFlowFormat(t)
-	path := blockProject(t, label, body, map[string]string{"flows/orders.flow.json": flow})
-	if _, err := CompileDriftfile(path); err != nil {
-		return err.Error()
-	}
-	return ""
-}
-
-// ─── it compiles to what a function that names a flow compiles to ────────────
-
-// The two spellings of one flow are one document: the same entry, the same booking, the same
-// address in the plan. Everything past the compile, `drift plan`, `drift apply` and the
-// platform, sees one kind of slot with a flow file behind it.
-func TestCompile_AFlowBlockCompilesToTheEntryOfAFunctionThatNamesItsFlow(t *testing.T) {
+// A flow block compiles to an entry with the flow and no handler, the secrets, variables and
+// alert it declares, the booking of a slot, and the address the plan prints. Everything past
+// the compile, `drift plan`, `drift apply` and the platform, sees one kind of slot with a flow
+// file behind it.
+func TestCompile_AFlowBlockCompilesToTheEntryOfASlot(t *testing.T) {
 	withFlowFormat(t)
 	files := map[string]string{"flows/orders.flow.json": flowDoc(httpTrigger("POST", ""), readsSecret("STRIPE_KEY"), readsEnv("REGION"))}
-	rest := `      memory  = "16MiB"
+	c, err := CompileDriftfile(flowProject(t, "POST /orders", ordersFlowAttr+`
       secrets = ["STRIPE_KEY"]
       env     = { REGION = "eu" }
       alert "orders-failing" {
         webhook = env("ALERT_HOOK")
-      }`
-	compile := func(block string) *Compiled {
-		t.Helper()
-		c, err := CompileDriftfile(flowProjectFile(t, `slice "shop" {}
+      }`, files))
+	if err != nil {
+		t.Fatalf("the project was refused:\n%v", err)
+	}
 
-atomic {
-  backend "default" {
-`+block+`
-  }
-}
-`, files))
-		if err != nil {
-			t.Fatalf("the project was refused:\n%v", err)
-		}
-		return c
+	entries := FunctionEntries(c.Manifest.Slice())
+	if len(entries) != 1 {
+		t.Fatalf("the document holds %d entries, want 1: %v", len(entries), entries)
 	}
-	old := compile("    function \"POST /orders\" {\n      flow = \"flows/orders.flow.json\"\n" + rest + "\n    }")
-	block := compile("    flow \"POST /orders\" {\n      file = \"flows/orders.flow.json\"\n" + rest + "\n    }")
-
-	wantEntries := FunctionEntries(old.Manifest.Slice())
-	gotEntries := FunctionEntries(block.Manifest.Slice())
-	if len(gotEntries) != 1 || !reflect.DeepEqual(wantEntries, gotEntries) {
-		t.Errorf("the flow block compiled to a different entry:\nflow block: %v\nfunction:   %v", gotEntries, wantEntries)
+	e := entries[0]
+	if e.Str("flow") != "flows/orders.flow.json" || e.Has("handler") || e.Str("method") != "post" || e.Str("route") != "orders" {
+		t.Errorf("the entry does not name the flow as the slot's program: %v", e)
 	}
-	if e := gotEntries[0]; e.Str("flow") != "flows/orders.flow.json" || e.Str("handler") != "" {
-		t.Errorf("the entry does not name the flow, or names a handler too: %v", e)
+	if got := e.Strings("secrets"); len(got) != 1 || got[0] != "STRIPE_KEY" || e.StrMap("env")["REGION"] != "eu" {
+		t.Errorf("the entry lost the secrets or the variables the block declares: %v", e)
 	}
-	if !reflect.DeepEqual(old.Shape.Atomic.Functions, block.Shape.Atomic.Functions) {
-		t.Errorf("the booking differs: %v against %v", block.Shape.Atomic.Functions, old.Shape.Atomic.Functions)
+	if n := len(c.Shape.Atomic.Functions); n != 1 || c.Shape.Atomic.Functions[0].Name != "post:orders" || c.Shape.Atomic.Functions[0].MemoryBytes != 16<<20 {
+		t.Errorf("the shape books %+v, want one 16MiB slot, post:orders", c.Shape.Atomic.Functions)
 	}
-	if !reflect.DeepEqual(old.Addresses, block.Addresses) || block.Addresses["post:orders"] != "flow POST /orders" {
-		t.Errorf("the address the plan prints differs: %v against %v", block.Addresses, old.Addresses)
+	if c.Addresses["post:orders"] != "flow POST /orders" {
+		t.Errorf("the address the plan prints is %q, want %q", c.Addresses["post:orders"], "flow POST /orders")
 	}
-	if !reflect.DeepEqual(old.Alerts, block.Alerts) || len(block.Alerts) != 1 {
-		t.Errorf("the alert a flow block declares differs: %v against %v", block.Alerts, old.Alerts)
+	if len(c.Alerts) != 1 || c.Alerts[0].Name != "orders-failing" || c.Alerts[0].Function != `"POST /orders"` || c.Alerts[0].Env != "ALERT_HOOK" {
+		t.Errorf("the alert a flow block declares is %+v", c.Alerts)
 	}
 }
 
@@ -99,14 +57,14 @@ func TestCompile_AFlowBlockHoldsEveryWayAFlowIsStarted(t *testing.T) {
 	for _, tc := range []struct {
 		name, label, body, flow, key string
 	}{
-		{"a web request", "POST /orders", ordersFileAttr, flowDoc(httpTrigger("POST", "")), "post:orders"},
-		{"a web request with an address", "GET /orders/:id", ordersFileAttr, flowDoc(httpTrigger("GET", "/:id")), "get:orders/:id"},
-		{"a form", "POST /contact", ordersFileAttr, flowDoc(formTrigger()), "post:contact"},
-		{"a queue", "QUEUE jobs", ordersFileAttr + "\n      max_retries = 5", flowDoc(queueTrigger("jobs")), "queue:jobs"},
-		{"a schedule", "POST /tidy", ordersFileAttr + "\n      cron = \"0 3 * * *\"", flowDoc(cronTrigger("0 3 * * *")), "post:tidy"},
+		{"a web request", "POST /orders", ordersFlowAttr, flowDoc(httpTrigger("POST", "")), "post:orders"},
+		{"a web request with an address", "GET /orders/:id", ordersFlowAttr, flowDoc(httpTrigger("GET", "/:id")), "get:orders/:id"},
+		{"a form", "POST /contact", ordersFlowAttr, flowDoc(formTrigger()), "post:contact"},
+		{"a queue", "QUEUE jobs", ordersFlowAttr + "\n      max_retries = 5", flowDoc(queueTrigger("jobs")), "queue:jobs"},
+		{"a schedule", "POST /tidy", ordersFlowAttr + "\n      cron = \"0 3 * * *\"", flowDoc(cronTrigger("0 3 * * *")), "post:tidy"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			path := blockProject(t, tc.label, tc.body, map[string]string{"flows/orders.flow.json": tc.flow})
+			path := flowProject(t, tc.label, tc.body, map[string]string{"flows/orders.flow.json": tc.flow})
 			c, err := CompileDriftfile(path)
 			if err != nil {
 				t.Fatalf("refused:\n%v", err)
@@ -127,21 +85,21 @@ func TestCompile_AFlowBlockIsHeldToItsFile(t *testing.T) {
 		name, label, body, flow string
 		want                    []string
 	}{
-		{"a label whose method is not the step's", "GET /orders", ordersFileAttr, flowDoc(httpTrigger("POST", "")),
+		{"a label whose method is not the step's", "GET /orders", ordersFlowAttr, flowDoc(httpTrigger("POST", "")),
 			[]string{`flow "GET /orders"`, "the flow file flows/orders.flow.json", "answers POST", "the label says GET", `Label it "POST /orders"`}},
-		{"a secret it reads and does not declare", "POST /orders", ordersFileAttr, flowDoc(httpTrigger("POST", ""), readsSecret("STRIPE_KEY")),
+		{"a secret it reads and does not declare", "POST /orders", ordersFlowAttr, flowDoc(httpTrigger("POST", ""), readsSecret("STRIPE_KEY")),
 			[]string{`flow "POST /orders"`, `"STRIPE_KEY"`, "which the flow does not declare", "add it to the flow's secrets"}},
-		{"a variable it reads and does not declare", "POST /orders", ordersFileAttr, flowDoc(httpTrigger("POST", ""), readsEnv("REGION")),
+		{"a variable it reads and does not declare", "POST /orders", ordersFlowAttr, flowDoc(httpTrigger("POST", ""), readsEnv("REGION")),
 			[]string{`flow "POST /orders"`, `"REGION"`, "which the flow does not declare", "the flow's env"}},
-		{"a schedule beside a web request", "POST /orders", ordersFileAttr + "\n      cron = \"0 3 * * *\"", flowDoc(httpTrigger("POST", "")),
+		{"a schedule beside a web request", "POST /orders", ordersFlowAttr + "\n      cron = \"0 3 * * *\"", flowDoc(httpTrigger("POST", "")),
 			[]string{`flow "POST /orders"`, `the declaration sets the schedule "0 3 * * *"`, "separate schedule flow"}},
-		{"a schedule with no cron", "POST /tidy", ordersFileAttr, flowDoc(cronTrigger("0 3 * * *")),
+		{"a schedule with no cron", "POST /tidy", ordersFlowAttr, flowDoc(cronTrigger("0 3 * * *")),
 			[]string{`flow "POST /tidy"`, "the declaration sets none", `cron = "0 3 * * *"`}},
-		{"a file that is not a flow", "POST /orders", ordersFileAttr, `{"v":1,"nodes":"none","edges":[]}`,
+		{"a file that is not a flow", "POST /orders", ordersFlowAttr, `{"v":1,"nodes":"none","edges":[]}`,
 			[]string{`flow "POST /orders"`, "the flow file flows/orders.flow.json"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := blockRefusal(t, tc.label, tc.body, tc.flow)
+			got := compileFlow(t, tc.label, tc.body, tc.flow)
 			if got == "" {
 				t.Fatal("the flow block was accepted")
 			}
@@ -155,11 +113,11 @@ func TestCompile_AFlowBlockIsHeldToItsFile(t *testing.T) {
 
 // A flow block names its file, and one that does not is refused with the line to write.
 func TestCompile_AFlowBlockNamesItsFile(t *testing.T) {
-	got := blockRefusal(t, "POST /orders", "", flowDoc(httpTrigger("POST", "")))
+	got := compileFlow(t, "POST /orders", "", flowDoc(httpTrigger("POST", "")))
 	mustContain(t, got, `flow "POST /orders"`, "names the file its steps are in", `file = "flows/orders.flow.json"`)
 
 	withFlowFormat(t)
-	path := blockProject(t, "POST /orders", `      file = "flows/orders.flow.json"`, nil)
+	path := flowProject(t, "POST /orders", `      file = "flows/orders.flow.json"`, nil)
 	_, err := CompileDriftfile(path)
 	if err == nil {
 		t.Fatal("a flow block whose file is not there was accepted")
@@ -182,7 +140,7 @@ func TestCompile_AFlowBlockTakesNoneOfWhatBuildsOrGuardsCode(t *testing.T) {
 		{"an auth block", "      auth {\n        api_key = env(\"ORDERS_KEY\")\n      }", []string{"a flow takes no auth block"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := blockRefusal(t, "POST /orders", ordersFileAttr+"\n"+tc.attr, flowDoc(httpTrigger("POST", "")))
+			got := compileFlow(t, "POST /orders", ordersFlowAttr+"\n"+tc.attr, flowDoc(httpTrigger("POST", "")))
 			if got == "" {
 				t.Fatal("the flow block was accepted")
 			}
@@ -195,7 +153,7 @@ func TestCompile_AFlowBlockTakesNoneOfWhatBuildsOrGuardsCode(t *testing.T) {
 // block, and an attribute a flow does not have is the format's own refusal.
 func TestCompile_AFlowBlockHasNoHandlerFlowOrOtherFunctionAttribute(t *testing.T) {
 	withFlowFormat(t)
-	path := blockProject(t, "POST /orders", ordersFileAttr+"\n      flow = \"flows/orders.flow.json\"", map[string]string{"flows/orders.flow.json": flowDoc(httpTrigger("POST", ""))})
+	path := flowProject(t, "POST /orders", ordersFlowAttr+"\n      flow = \"flows/orders.flow.json\"", map[string]string{"flows/orders.flow.json": flowDoc(httpTrigger("POST", ""))})
 	_, err := CompileDriftfile(path)
 	if err == nil {
 		t.Fatal("a flow block with a flow attribute was accepted")
@@ -306,35 +264,36 @@ func TestCompile_ABackendWithNothingInItIsRefused(t *testing.T) {
 	mustContain(t, err.Error(), "no function, no flow and no worker")
 }
 
-// ─── the first spelling still works, and says once what to write ─────────────
+// ─── a function block takes no flow ──────────────────────────────────────────
 
-func TestCompile_AFunctionThatNamesAFlowIsDeprecatedNotRefused(t *testing.T) {
+// The first way a flow was declared, a function block that names a flow file where it would
+// name a handler, is refused, with the flow block to write. It is refused once, and the
+// function is not also told that it names no handler.
+func TestCompile_AFunctionThatNamesAFlowIsRefusedWithTheFlowBlockToWrite(t *testing.T) {
 	withFlowFormat(t)
-	c, err := CompileDriftfile(flowProject(t, "POST /orders", "      flow = \"flows/orders.flow.json\"", map[string]string{"flows/orders.flow.json": flowDoc(httpTrigger("POST", ""))}))
-	if err != nil {
-		t.Fatalf("the first spelling of a flow was refused:\n%v", err)
-	}
-	if c.Addresses["post:orders"] != "flow POST /orders" {
-		t.Errorf("the plan prints %q", c.Addresses["post:orders"])
-	}
-	found := false
-	for _, d := range common.Deprecations() {
-		if d.Old == flowOnAFunction.Old {
-			found = true
+	for name, body := range map[string]string{
+		"a flow and no handler":    "      flow = \"flows/orders.flow.json\"",
+		"a flow and a handler too": "      flow = \"flows/orders.flow.json\"\n      handler = \"PostOrders\"",
+	} {
+		_, err := CompileDriftfile(functionProject(t, "POST /orders", body, map[string]string{
+			"flows/orders.flow.json": flowDoc(httpTrigger("POST", "")),
+			"atomic/orders.go":       "package main\n",
+		}))
+		if err == nil {
+			t.Fatalf("%s: a function that names a flow was accepted", name)
+		}
+		mustContain(t, err.Error(), `function "POST /orders"`, "flow is not an attribute of a function", `flow "POST /orders" { file = "flows/orders.flow.json" memory = "16MiB" }`)
+		if strings.Contains(err.Error(), "names what serves it") {
+			t.Errorf("%s: the function was told it names no handler as well:\n%v", name, err)
 		}
 	}
-	if !found {
-		t.Error("the first spelling of a flow is accepted without being declared deprecated")
-	}
-	notice := flowOnAFunction.Notice()
-	mustContain(t, notice, "deprecated", "will be removed after", `flow "POST /orders" { file = "flows/orders.flow.json" memory = "16MiB" }`)
 }
 
-// A function names a handler or a flow block is written, and the refusal for both says where
-// the flow goes.
-func TestCompile_AFunctionWithNeitherAHandlerNorAFlowPointsAtTheFlowBlock(t *testing.T) {
+// A function that names neither a handler nor a flow is told what a function names and where a
+// flow goes.
+func TestCompile_AFunctionWithNoHandlerPointsAtTheFlowBlock(t *testing.T) {
 	withFlowFormat(t)
-	_, err := CompileDriftfile(flowProject(t, "POST /orders", "", nil))
+	_, err := CompileDriftfile(functionProject(t, "POST /orders", "", map[string]string{"atomic/orders.go": "package main\n"}))
 	if err == nil {
 		t.Fatal("a function that names nothing was accepted")
 	}
