@@ -1,0 +1,13 @@
+
+  slice shop                                         ~ change
+
+    flow POST /orders         unchanged (digest 501c…, 2 steps)
+  ~ flow QUEUE jobs           not deployed yet: deploys (2 steps)
+    queue jobs                unchanged
+
+  Price     €0.00 a month, unchanged         (quoted by the platform)
+  Restart   no
+  Removes   nothing
+
+  Apply with:  drift apply      (asks for each of the above)
+

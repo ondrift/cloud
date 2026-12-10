@@ -97,7 +97,9 @@ func checkBackendDeclarations(backends []Node) ParseErrors {
 // own. A backend declares nothing else for its entries: each Function and Worker
 // states its own `env` and `secrets`.
 func inheritBackend(entry, el Node) {
-	if !entry.Has("dir") && el.Str("dir") != "" {
+	// A flow has no source folder, so the backend's is not its own: the format
+	// refuses `dir` beside a flow.
+	if !entry.Has("dir") && !entry.Has("flow") && el.Str("dir") != "" {
 		entry["dir"] = el.Str("dir")
 	}
 }

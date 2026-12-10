@@ -269,6 +269,11 @@ func runApply(o applyOptions) error {
 		if p.buildErr != nil {
 			return fmt.Errorf("the build cannot read this project, so nothing was applied: %w", p.buildErr)
 		}
+		// A flow the platform says it cannot deploy stops the apply here, before the
+		// slice is created or resized and before anything is sent.
+		if err := p.flowRefusal(); err != nil {
+			return err
+		}
 		if d.billingChanged {
 			why := "its shape no longer fits the free slice"
 			if c.FreeMisfit != nil {

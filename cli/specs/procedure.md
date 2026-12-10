@@ -21,8 +21,10 @@ contract and what a slice costs; the CLI states which it implements and says so 
 The commands under `cli/cmd/` (one directory per group). The credentials it holds are the user's:
 `~/.drift/session.json` (tokens and the active slice, one profile per account), a per-machine
 `~/.drift/device_id` that a refresh token is bound to, and the cached Driftfile schema
-`~/.drift/driftfile.schema.json`, fetched from the api once and kept. The API address is compiled
-in (`common.APIBaseURL`) and overridden at run time by `DRIFT_API_URL`.
+`~/.drift/driftfile.schema.json`, fetched from the api once and kept. Beside it is the flow format,
+`~/.drift/flow.schema.json`, fetched from `/flow/schema` by the same first-contact refresh
+(`common.RefreshDriftfileSchema` makes both requests, once per process, side by side). The API address
+is compiled in (`common.APIBaseURL`) and overridden at run time by `DRIFT_API_URL`.
 
 ## Invariants
 
@@ -38,6 +40,27 @@ Each is pinned by a test; read it before you change the rule.
   `TestTheTestSchemaIsAtLeastTheFormatTheCLIImplements` fails a bump that forgot. The CI step
   that compares the copy with the served schema only warns: a copy can rot, and alpha lagging is
   a fact about the world, not about the diff.
+- **A flow is a function whose program is a file, and the CLI holds none of what the file means.**
+  A function names a flow with `flow = "flows/<name>.flow.json"` where it would name a handler. The
+  CLI does three things with the file and no more: it checks its shape against the schema the api
+  serves at `/flow/schema` (`cmd/project/flowfile.go`, offline once the schema is cached); it holds
+  the function's label to the step that starts the flow, naming both sides (`flowLabelProblems`:
+  `t.http` against `METHOD route` and the step's own method and address, `t.form` against `POST`,
+  `t.queue` against `QUEUE name`, `t.cron` against `POST` and a `cron` equal to the step's, and a
+  `cron` beside any other trigger is refused); and it holds the function to declaring every secret
+  and variable the flow reads (`ReadFlowFacts`: two kinds of reference and the secret an outside
+  call signs in with, never a second validator). Everything else about a flow, a cycle, a reference
+  to a step that does not come before, a limit, is the platform's, and `drift plan` asks it through
+  `POST /ops/atomic/flow/validate` with the function's declaration. A `drift plan` or `drift apply`
+  of a slice from before flows says so in one sentence (`flow_runtime_unsupported`, DRIFT-1026) and
+  changes nothing. The path of a flow file is held to a file of `flows/` before it is opened, and a
+  link is refused, so a Driftfile cannot make the CLI read and send another file.
+  `TestCompile_*Flow*`, `TestApply_*Flow*`, `TestPlan_*Flow*` and the tests of `cmd/flow` hold it.
+- **The flow schema in `testdata` is held like the Driftfile's, with one difference.**
+  `cli/testdata/flow.schema.json` is a copy of the platform's `src/common/flow/flow.schema.json`.
+  CI installs only the Driftfile schema as the cache, so a test that checks a flow installs the
+  copy itself (`withFlowSchema`), and a machine without the cache says so with DRIFT-1024 instead of
+  checking against nothing. Copy it over in the same pull request as the platform's change to it.
 - **The route contract major is stated, not enforced.** `ImplementedRouteContract`
   (`common/routecontract.go`) moves with the api's own version when a route is removed or changes
   meaning. Nothing blocks or retries on skew; the CLI says so. `cmd/drift/routes_test.go` holds

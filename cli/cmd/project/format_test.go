@@ -53,11 +53,13 @@ func TestFormat_DescribesEveryBlockAndAttribute(t *testing.T) {
 func TestFormat_MarksWhatTheCompilerRequires(t *testing.T) {
 	f := DriftfileFormat()
 	for path, want := range map[string]bool{
-		"atomic.backend.function.memory":  true,
-		"atomic.backend.function.handler": true,
-		"backbone.secret.value":           true,
-		"atomic.backend.function.cron":    false,
-		"backbone.queue.depth":            false,
+		"atomic.backend.function.memory": true,
+		"backbone.secret.value":          true,
+		"atomic.backend.function.cron":   false,
+		"backbone.queue.depth":           false,
+		// A function names a handler or a flow, so neither is required alone.
+		"atomic.backend.function.handler": false,
+		"atomic.backend.function.flow":    false,
 	} {
 		_, attr, _ := f.Find(path)
 		if attr == nil {

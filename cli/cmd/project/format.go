@@ -167,8 +167,13 @@ var formatDocs = map[string]formatDoc{
 	"atomic.backend.function": {doc: "A Function answers one call with one result. It is labelled with its trigger: an HTTP " +
 		"method and route, \"POST /rpc\", or QUEUE and the queue it drains, \"QUEUE orders\". Its booking key is " +
 		"the method and route, unique across the slice."},
-	"atomic.backend.function.handler": {typ: tString, required: true, doc: "The callable in the backend's source that " +
-		"serves it: `PostRPC`, `handle_order`, `createBoard`."},
+	"atomic.backend.function.handler": {typ: tString, doc: "The callable in the backend's source that " +
+		"serves it: `PostRPC`, `handle_order`, `createBoard`. A function names this or a flow, and exactly one."},
+	"atomic.backend.function.flow": {typ: tString, doc: "A flow file in place of a handler: the path, relative to the " +
+		"Driftfile, of a function built from steps, such as `flows/orders.flow.json`. The platform runs it, so a " +
+		"flow has no handler, no folder, and none of dir, stream, response and auth: the flow's own first step says " +
+		"how it is started, the label must agree with it, and the function declares every secret and variable the " +
+		"flow reads. `drift flow new` writes one, and `drift flow check` checks it."},
 	"atomic.backend.function.memory": {typ: tSize, required: true, doc: "The memory it books, from 8MiB to 256MiB (16MiB in " +
 		"a compiled language). It is the function's own pool and what it is billed at; `drift size` rewrites it " +
 		"from what the slice measured."},

@@ -663,6 +663,15 @@ func operatorSink(a FuncArtifact) error {
 	if a.Concurrent {
 		fields["concurrent"] = true
 	}
+	// A flow says what it is, and the format of its file. A function that is code
+	// is sent neither, so a platform that predates flows never meets the keys, and
+	// a flow sent to one is refused there with a word of its own.
+	if a.Kind != "" {
+		fields["kind"] = a.Kind
+		if a.FlowFormat > 0 {
+			fields["flow_format"] = a.FlowFormat
+		}
+	}
 	// Declared only when the resolved SDK answers it (see FuncArtifact.Probe):
 	// an older SDK is never asked to answer a probe it predates, and deploys
 	// exactly as it always has.
@@ -747,7 +756,14 @@ func operatorSink(a FuncArtifact) error {
 			time.Sleep(250 * time.Millisecond)
 			continue
 		}
-		_, cerr := common.CheckResponse(resp, "deploy the function")
+		// A flow's refusals are worded the flow routes' way, with a code and a list
+		// of problems, and are read as such.
+		var cerr error
+		if a.Kind == FlowKind {
+			_, cerr = common.CheckFlowResponse(resp, "deploy the function")
+		} else {
+			_, cerr = common.CheckResponse(resp, "deploy the function")
+		}
 		resp.Body.Close() // #nosec G104 -- discarded return is intentional and audited
 		return cerr
 	}

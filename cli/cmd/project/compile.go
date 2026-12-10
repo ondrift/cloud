@@ -41,6 +41,7 @@ package project
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -138,6 +139,9 @@ type compiler struct {
 	ranges map[string]docRange
 	out    *Compiled
 	crons  int
+	// noFlowSchema is set when a function names a flow file and this machine holds
+	// no copy of the flow format to check it against.
+	noFlowSchema bool
 	// alertNames is every alert declared so far and the function that declared it:
 	// an alert's name is the slice's, not its function's.
 	alertNames map[string]string
@@ -169,6 +173,13 @@ func CompileDriftfileEnv(path, env string) (*Compiled, error) {
 		out:    &Compiled{Addresses: map[string]string{}},
 	}
 	c.compile(file)
+	// A flow file is checked against the platform's flow format, which a machine
+	// that has never reached the platform does not hold. That is said before the
+	// file's other faults, as the Driftfile's own missing format is: every message
+	// the check could have printed would be a guess.
+	if c.noFlowSchema {
+		return nil, ErrNoFlowSchema
+	}
 	if ev.diags.HasErrors() {
 		return nil, diagError(ev.diags)
 	}
@@ -301,7 +312,11 @@ func (c *compiler) compileBackends(backends []dfBackend) {
 			dir = d
 			c.at(ptr+"/dir", el.Dir.Range(), what)
 		}
-		c.checkDir(dir, el, what)
+		// A backend that holds flows alone holds no source, so it needs no folder
+		// unless it names one.
+		if !(holdsFlowsOnly(el) && !present(el.Dir)) {
+			c.checkDir(dir, el, what)
+		}
 
 		var functions []any
 		for j, p := range el.Functions {
@@ -380,21 +395,43 @@ func (c *compiler) compileFunction(p dfFunction, ptr string) Node {
 	c.at(ptr+"/route", p.LabelRange, what)
 	c.at(ptr+"/method", p.LabelRange, what)
 
+	// What serves the function: a handler in its source, or a flow file built from
+	// steps, and exactly one of them. A flow has no source and no language, and the
+	// platform derives from the flow how it is guarded and answered, so it takes none
+	// of what builds and guards code.
+	isFlow := present(p.Flow)
+	switch {
+	case isFlow && present(p.Handler):
+		c.ev.errorf(p.Flow.Range(), "Handler and flow",
+			"%s names both a handler and a flow. A function is served by one of them: handler = \"PostRPC\" for code, "+
+				"or flow = \"flows/orders.flow.json\" for a flow built from steps.", what)
+		isFlow = false // the refusal is made, and the handler is read as it is
+	case isFlow:
+		c.refuseWhatAFlowTakesNoneOf(p, what)
+	}
 	if h, ok := c.ev.str(p.Handler, what+": handler"); ok {
 		entry["handler"] = h
 		c.at(ptr+"/handler", p.Handler.Range(), what)
-	} else if !present(p.Handler) {
-		c.ev.errorf(p.DefRange, "Missing handler", "%s names the callable that serves it: handler = \"PostRPC\".", what)
+	} else if !present(p.Handler) && !isFlow {
+		c.ev.errorf(p.DefRange, "Missing handler",
+			"%s names what serves it: handler = \"PostRPC\" for code, or flow = \"flows/orders.flow.json\" for a flow built from steps.", what)
 	}
-	c.optString(entry, "response", p.Response, ptr, what)
-	c.optString(entry, "stream", p.Stream, ptr, what)
-	c.optDir(entry, p.Dir, ptr, what)
+	if !isFlow {
+		c.optString(entry, "response", p.Response, ptr, what)
+		c.optString(entry, "stream", p.Stream, ptr, what)
+		c.optDir(entry, p.Dir, ptr, what)
+	}
 	if cron, ok := c.ev.str(p.Cron, what+": cron"); ok {
 		entry["cron"] = cron
 		c.at(ptr+"/cron", p.Cron.Range(), what)
 		c.crons++
 	}
 	if b, ok := c.ev.boolean(p.Concurrent, what+": concurrent"); ok {
+		if isFlow && b {
+			c.ev.errorf(p.Concurrent.Range(), "Not for a flow",
+				"%s: a flow runs as a Node function, and a concurrent function runs Go in this release. "+
+					"Remove concurrent, or serve the function with a handler written in Go.", what)
+		}
 		entry["concurrent"] = b
 		c.at(ptr+"/concurrent", p.Concurrent.Range(), what)
 	}
@@ -402,26 +439,141 @@ func (c *compiler) compileFunction(p dfFunction, ptr string) Node {
 	c.queueTuning(entry, p, method, ptr, what)
 	c.optEnvSecrets(entry, p.Env, p.Secrets, ptr, what)
 
-	switch len(p.Auth) {
-	case 0:
-	case 1:
-		if env, ok := c.ev.envReference(p.Auth[0].APIKey, what+": auth.api_key"); ok {
-			entry["auth"] = "apikey"
-			c.at(ptr+"/auth", p.Auth[0].DefRange, what)
-			c.out.WriteOnly = append(c.out.WriteOnly, WriteOnlyRef{
-				Address: "function " + p.Label, Kind: "api_key", Env: env,
-			})
-		} else if !present(p.Auth[0].APIKey) {
-			c.ev.errorf(p.Auth[0].DefRange, "Missing api_key", `%s: an auth block names the key: api_key = env("NAME").`, what)
+	if !isFlow {
+		switch len(p.Auth) {
+		case 0:
+		case 1:
+			if env, ok := c.ev.envReference(p.Auth[0].APIKey, what+": auth.api_key"); ok {
+				entry["auth"] = "apikey"
+				c.at(ptr+"/auth", p.Auth[0].DefRange, what)
+				c.out.WriteOnly = append(c.out.WriteOnly, WriteOnlyRef{
+					Address: "function " + p.Label, Kind: "api_key", Env: env,
+				})
+			} else if !present(p.Auth[0].APIKey) {
+				c.ev.errorf(p.Auth[0].DefRange, "Missing api_key", `%s: an auth block names the key: api_key = env("NAME").`, what)
+			}
+		default:
+			c.ev.errorf(p.Auth[1].DefRange, "Duplicate auth block", "%s has one gate.", what)
 		}
-	default:
-		c.ev.errorf(p.Auth[1].DefRange, "Duplicate auth block", "%s has one gate.", what)
 	}
 
 	key := method + ":" + route
 	c.out.Addresses[key] = "function " + p.Label
+	if isFlow {
+		c.out.Addresses[key] = "flow " + p.Label
+		c.flowFunction(entry, p, ptr, what, method, route)
+	}
 	c.booking(key, route, method, p.Memory, p.DefRange, what)
 	return entry
+}
+
+// holdsFlowsOnly reports whether a backend declares functions served by flows and
+// nothing else: no handler and no worker, so no source.
+func holdsFlowsOnly(el dfBackend) bool {
+	if len(el.Workers) > 0 || len(el.Functions) == 0 {
+		return false
+	}
+	for _, f := range el.Functions {
+		if !present(f.Flow) || present(f.Handler) {
+			return false
+		}
+	}
+	return true
+}
+
+// refuseWhatAFlowTakesNoneOf refuses the attributes that build, answer or guard a
+// handler, beside a flow: the platform derives each of them from the flow itself.
+func (c *compiler) refuseWhatAFlowTakesNoneOf(p dfFunction, what string) {
+	for _, a := range []struct {
+		name string
+		expr hcl.Expression
+		why  string
+	}{
+		{"dir", p.Dir, "a flow has no source folder"},
+		{"stream", p.Stream, "a flow is answered in one reply"},
+		{"response", p.Response, "the platform's own runtime writes a flow's replies, and its reply step says what they hold"},
+	} {
+		if present(a.expr) {
+			c.ev.errorf(a.expr.Range(), "Not for a flow", "%s: a flow takes no %s: %s.", what, a.name, a.why)
+		}
+	}
+	if len(p.Auth) > 0 {
+		c.ev.errorf(p.Auth[0].DefRange, "Not for a flow",
+			"%s: a flow takes no auth block: how it is guarded is said by the step that starts it.", what)
+	}
+}
+
+// flowFunction reads the flow file a function names and holds the function to it:
+// the file has the shape the platform's flow format gives, the function's label
+// agrees with the step that starts it, and the function declares every secret and
+// variable the flow reads. Whatever else is wrong with the flow is the platform's
+// to say, at `drift plan` and at deploy.
+//
+// The file is read from the laptop, so its path is held to a file of the flows
+// folder before anything is opened.
+func (c *compiler) flowFunction(entry Node, p dfFunction, ptr, what, method, route string) {
+	rel, ok := c.ev.str(p.Flow, what+": flow")
+	if !ok {
+		return
+	}
+	at := p.Flow.Range()
+	entry["flow"] = rel
+	c.at(ptr+"/flow", at, what)
+
+	if why := flowPathProblem(rel); why != "" {
+		c.ev.errorf(at, "Not a flow file",
+			"%s: the flow path %q %s. A flow file is a file of flows/ beside the Driftfile, such as flows/orders.flow.json.", what, rel, why)
+		return
+	}
+	raw, err := readFlowFile(c.base, rel)
+	if err != nil {
+		c.ev.errorf(at, "Flow file", "%s: %v.", what, err)
+		return
+	}
+	problems, err := FlowShapeProblems(raw)
+	switch {
+	case errors.Is(err, ErrNoFlowSchema):
+		c.noFlowSchema = true
+		return
+	case err != nil:
+		c.ev.errorf(at, "Flow format", "%s: %v.", what, err)
+		return
+	}
+	for _, line := range problems {
+		c.ev.errorf(at, "Invalid flow", "%s: the flow %s: %s.", what, rel, line)
+	}
+	facts, ok := ReadFlowFacts(raw)
+	if len(problems) > 0 || !ok {
+		return
+	}
+
+	for _, lp := range flowLabelProblems(rel, p.Label, method, route, entry.Str("cron"), facts) {
+		where := p.LabelRange
+		if lp.onCron {
+			where = at
+			if present(p.Cron) {
+				where = p.Cron.Range()
+			}
+		}
+		c.ev.errorf(where, "Flow does not match its function", "%s: %s.", what, lp.text)
+	}
+
+	declaredEnv := make([]string, 0)
+	for name := range entry.StrMap("env") {
+		declaredEnv = append(declaredEnv, name)
+	}
+	if missing := flowUndeclared(facts.Secrets, entry.Strings("secrets")); len(missing) > 0 {
+		c.ev.errorf(at, "Flow reads what the function does not declare",
+			"%s: the flow %s reads the %s %s, which the function does not declare. "+
+				"A Driftfile shows which functions hold a credential, so add %s to the function's secrets.",
+			what, rel, plural(len(missing), "secret", "secrets"), quotedNames(missing), plural(len(missing), "it", "them"))
+	}
+	if missing := flowUndeclared(facts.Env, declaredEnv); len(missing) > 0 {
+		c.ev.errorf(at, "Flow reads what the function does not declare",
+			"%s: the flow %s reads the %s %s, which the function does not declare. "+
+				"Add %s to the function's env, such as env = { %s = \"...\" }.",
+			what, rel, plural(len(missing), "variable", "variables"), quotedNames(missing), plural(len(missing), "it", "them"), missing[0])
+	}
 }
 
 // compileAlerts reads a function's `alert` blocks: a condition on the function, and the

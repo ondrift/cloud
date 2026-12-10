@@ -1,0 +1,2469 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://api.ondrift.eu/flow/schema",
+  "$comment": "AUTHORITATIVE shape of a flow file (flows/<name>.flow.json): a function built from steps. Embedded in the api and the operator and served from https://api.ondrift.eu/flow/schema, so the CLI checks a file against the format the platform enforces and the Portal's editor is held to the same document. || FORMAT: `x-flow.format` is the highest value of `v` this platform runs. A file whose `v` is higher is refused as format_unsupported before anything else is read, because its shape is unknown. A new kind of step is a new entry in `$defs` and in the node's `allOf`, and does not move `v`; `v` moves only when an existing step changes meaning. || WHAT LIVES HERE: the SHAPE of the file and of every step's `cfg` (each strict: a key the step does not have is refused, so a typo fails at deploy and not in production), the value grammars every step shares (a template, a JSON builder, a condition, a field, a row filter, a schedule) defined once, and the bounds a client can apply offline. WHAT DOES NOT: the rules that compare one part of the file with another (exactly one trigger, ports, cycles, references that must come from an earlier step, the label rules, the limits on steps and edges, a cron line's ranges). JSON Schema cannot express them, so src/common/flow/validate.go owns them and reports them with the problem codes the api documents. || The editor's step catalog (cloud/sites/portal/views/flow-steps-*.js) writes these shapes; docs/FLOW-STEPS.md says what each step does.",
+  "x-flow": {
+    "format": 1
+  },
+  "title": "Flow file",
+  "description": "A function built from steps, with no code. One trigger step starts it and edges join one step's exit to the next step. The file is written by the Portal's editor or by hand, and deployed by `drift apply` (a function entry with `flow = \"flows/<name>.flow.json\"`) or published from the Portal.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "nodes"
+  ],
+  "properties": {
+    "v": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The format version of this file. The platform runs the versions up to `x-flow.format` and refuses a higher one."
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Editor data: the last number the editor used to name a step. Ignored by the runtime."
+    },
+    "eseq": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Editor data: the last number the editor used to name an edge. Ignored by the runtime."
+    },
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Settings of the flow as a whole. The memory a flow books belongs to its slot in the slice's shape, so it is not here.",
+      "properties": {
+        "timeout": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60,
+          "default": 10,
+          "description": "Seconds a run may take before it is stopped. A run is never given more than the slice allows a call."
+        }
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "description": "The steps. Exactly one is a trigger (a type that starts with `t.`).",
+      "items": {
+        "$ref": "#/$defs/node"
+      }
+    },
+    "edges": {
+      "type": "array",
+      "maxItems": 400,
+      "description": "The connections. An edge joins an exit (a port) of one step to the step it leads to. A step has at most one edge from each port.",
+      "items": {
+        "$ref": "#/$defs/edge"
+      }
+    },
+    "test": {
+      "type": "object",
+      "description": "Editor data: the input a person last tried the flow with. Ignored by the runtime."
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,32}$",
+      "description": "The name of a step, an edge or a case: letters, digits, `_` and `-`, up to 32 characters."
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$",
+      "description": "The name of a collection, a queue or a bucket: what Backbone accepts as one name."
+    },
+    "queueName": {
+      "type": "string",
+      "pattern": "^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$",
+      "description": "The name of a queue that starts a flow: lowercase letters, digits and interior hyphens, up to 32 characters."
+    },
+    "dbName": {
+      "type": "string",
+      "pattern": "^[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?$",
+      "description": "The name of a SQL database of the slice."
+    },
+    "ident": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$",
+      "description": "The name of a SQL table or column."
+    },
+    "identOrEmpty": {
+      "type": "string",
+      "pattern": "^(?:[A-Za-z_][A-Za-z0-9_]{0,62})?$",
+      "description": "The name of a SQL column, or empty for a row the step leaves out."
+    },
+    "secretName": {
+      "type": "string",
+      "pattern": "^(?:[A-Za-z_][A-Za-z0-9_]{0,127})?$",
+      "description": "The name of a secret of the slice, or empty when none is chosen yet."
+    },
+    "sliceName": {
+      "type": "string",
+      "pattern": "^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$",
+      "description": "The name of a slice this one is linked to."
+    },
+    "headerName": {
+      "type": "string",
+      "pattern": "^(?:[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128})?$",
+      "description": "The name of an HTTP header, or empty for a row the step leaves out."
+    },
+    "mimeType": {
+      "type": "string",
+      "pattern": "^(?:auto|[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126})$",
+      "description": "`auto` (worked out from the file name) or a content type such as `text/csv`."
+    },
+    "tpl": {
+      "type": [
+        "array",
+        "string",
+        "null"
+      ],
+      "maxItems": 200,
+      "maxLength": 65536,
+      "items": {
+        "$ref": "#/$defs/tplPart"
+      },
+      "description": "A template: text with data from earlier steps in it, written as a list of parts. A part is text, a line break (`{\"br\": 1}`) or a reference (`{\"r\": \"<step>\", \"p\": \"path.in.its.data\", \"t\": [transforms]}`). A bare string means one text part and null means nothing. A template that is exactly one reference keeps the data's own type (a number stays a number)."
+    },
+    "tplPart": {
+      "type": [
+        "string",
+        "object"
+      ],
+      "maxLength": 65536,
+      "description": "One part of a template: text, a line break or a reference.",
+      "if": {
+        "type": "object"
+      },
+      "then": {
+        "if": {
+          "required": [
+            "br"
+          ]
+        },
+        "then": {
+          "additionalProperties": false,
+          "properties": {
+            "br": {
+              "const": 1
+            }
+          }
+        },
+        "else": {
+          "required": [
+            "r"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "r": {
+              "$ref": "#/$defs/refSource"
+            },
+            "p": {
+              "type": "string",
+              "maxLength": 256,
+              "description": "A dot path into the data, such as `body.email` or `documents.0.name`. Empty means all of it."
+            },
+            "t": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "$ref": "#/$defs/transform"
+              },
+              "description": "What is done to the data, in order, on its way in."
+            }
+          }
+        }
+      }
+    },
+    "refSource": {
+      "type": "string",
+      "pattern": "^(?:\\$item|\\$run|\\$env|\\$secrets|[A-Za-z0-9_-]{1,32})$",
+      "description": "Where the data comes from: the id of an earlier step, `$item` (the current item of a loop or list), `$run` (this run), `$env` (the function's variables) or `$secrets` (its secrets)."
+    },
+    "transform": {
+      "type": "object",
+      "required": [
+        "f"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "f": {
+          "enum": [
+            "lower",
+            "upper",
+            "trim",
+            "first",
+            "number",
+            "text",
+            "json",
+            "length",
+            "money",
+            "date",
+            "dflt",
+            "urlencode"
+          ],
+          "description": "What to do to the data."
+        },
+        "a": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ],
+          "description": "The argument of `first` (how many characters) and `dflt` (what to use when the data is empty)."
+        }
+      }
+    },
+    "j": {
+      "type": "object",
+      "required": [
+        "t"
+      ],
+      "properties": {
+        "t": {
+          "enum": [
+            "object",
+            "array",
+            "text",
+            "number",
+            "bool",
+            "null",
+            "any"
+          ],
+          "description": "What this value is: a group of named fields, a list, text, a number, yes or no, nothing, or data taken as it is."
+        }
+      },
+      "description": "A JSON value built from fields, with data from earlier steps wherever a template stands.",
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "t"
+            ],
+            "properties": {
+              "t": {
+                "const": "object"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "items"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "t": true,
+              "items": {
+                "type": "array",
+                "maxItems": 1000,
+                "items": {
+                  "$ref": "#/$defs/jMember"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "t"
+            ],
+            "properties": {
+              "t": {
+                "const": "array"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "items"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "t": true,
+              "items": {
+                "type": "array",
+                "maxItems": 1000,
+                "items": {
+                  "$ref": "#/$defs/j"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "t"
+            ],
+            "properties": {
+              "t": {
+                "enum": [
+                  "text",
+                  "number",
+                  "any"
+                ]
+              }
+            }
+          },
+          "then": {
+            "additionalProperties": false,
+            "properties": {
+              "t": true,
+              "v": {
+                "$ref": "#/$defs/tpl"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "t"
+            ],
+            "properties": {
+              "t": {
+                "const": "bool"
+              }
+            }
+          },
+          "then": {
+            "additionalProperties": false,
+            "properties": {
+              "t": true,
+              "v": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "t"
+            ],
+            "properties": {
+              "t": {
+                "const": "null"
+              }
+            }
+          },
+          "then": {
+            "additionalProperties": false,
+            "properties": {
+              "t": true
+            }
+          }
+        }
+      ]
+    },
+    "jMember": {
+      "type": "object",
+      "required": [
+        "k",
+        "v"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "k": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "The field's name. A member with no name is left out."
+        },
+        "v": {
+          "$ref": "#/$defs/j"
+        }
+      }
+    },
+    "op": {
+      "enum": [
+        "eq",
+        "ne",
+        "has",
+        "hasnt",
+        "starts",
+        "ends",
+        "gt",
+        "ge",
+        "lt",
+        "le",
+        "in",
+        "empty",
+        "full",
+        "yes",
+        "no"
+      ],
+      "description": "How two values are compared. `empty`, `full`, `yes` and `no` take no second value."
+    },
+    "cond": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A condition: rows of `a`, an operator and `b`, all of which must hold or any one of them. No rows is true.",
+      "properties": {
+        "mode": {
+          "enum": [
+            "all",
+            "any"
+          ],
+          "default": "all"
+        },
+        "rows": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/condRow"
+          }
+        }
+      }
+    },
+    "condRow": {
+      "type": "object",
+      "required": [
+        "a",
+        "op"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "a": {
+          "$ref": "#/$defs/tpl"
+        },
+        "op": {
+          "$ref": "#/$defs/op"
+        },
+        "b": {
+          "$ref": "#/$defs/tpl"
+        }
+      }
+    },
+    "where": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Which rows of a table: column, operator and value rows, all of which must hold or any one of them. No rows is every row.",
+      "properties": {
+        "mode": {
+          "enum": [
+            "all",
+            "any"
+          ],
+          "default": "all"
+        },
+        "rows": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/whereRow"
+          }
+        }
+      }
+    },
+    "whereRow": {
+      "type": "object",
+      "required": [
+        "c",
+        "op"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "c": {
+          "$ref": "#/$defs/ident"
+        },
+        "op": {
+          "$ref": "#/$defs/op"
+        },
+        "v": {
+          "$ref": "#/$defs/tpl"
+        }
+      }
+    },
+    "valueKind": {
+      "enum": [
+        "auto",
+        "text",
+        "number",
+        "bool"
+      ],
+      "default": "auto",
+      "description": "How a value is made: `auto` keeps what the data is, the others make it text, a number or yes or no."
+    },
+    "kvRow": {
+      "type": "object",
+      "required": [
+        "k"
+      ],
+      "additionalProperties": false,
+      "description": "A row of a name and a value. A row with no name is left out.",
+      "properties": {
+        "k": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "v": {
+          "$ref": "#/$defs/tpl"
+        },
+        "t": {
+          "$ref": "#/$defs/valueKind"
+        },
+        "on": {
+          "type": "boolean",
+          "default": true,
+          "description": "false leaves the row out."
+        }
+      }
+    },
+    "kv": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "$ref": "#/$defs/kvRow"
+      }
+    },
+    "filterRow": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/kvRow"
+        }
+      ],
+      "description": "A condition on a document: a top-level field and the value it must equal.",
+      "properties": {
+        "k": {
+          "pattern": "^(?:[A-Za-z0-9_][A-Za-z0-9._-]{0,254})?$",
+          "not": {
+            "pattern": "\\.\\."
+          }
+        }
+      }
+    },
+    "headerRow": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/kvRow"
+        }
+      ],
+      "description": "A header: its name and its value.",
+      "properties": {
+        "k": {
+          "$ref": "#/$defs/headerName"
+        }
+      }
+    },
+    "colRow": {
+      "type": "object",
+      "required": [
+        "c"
+      ],
+      "additionalProperties": false,
+      "description": "A column and the value to put in it. A row with no column is left out.",
+      "properties": {
+        "c": {
+          "$ref": "#/$defs/identOrEmpty"
+        },
+        "v": {
+          "$ref": "#/$defs/tpl"
+        },
+        "t": {
+          "$ref": "#/$defs/valueKind"
+        }
+      }
+    },
+    "field": {
+      "type": "object",
+      "required": [
+        "k"
+      ],
+      "additionalProperties": false,
+      "description": "A field the caller is expected to send.",
+      "properties": {
+        "k": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "The field's name. A field with no name is left out."
+        },
+        "t": {
+          "enum": [
+            "text",
+            "number",
+            "yes/no",
+            "list",
+            "object"
+          ],
+          "default": "text"
+        },
+        "req": {
+          "type": "boolean",
+          "default": false,
+          "description": "A call without it is answered with a 400 before any step runs."
+        },
+        "sample": {
+          "description": "Editor data: an example value, used by tests."
+        }
+      }
+    },
+    "fields": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "$ref": "#/$defs/field"
+      }
+    },
+    "schedule": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Editor data: a schedule said in the editor's own words. The cron line beside it (`cfg.cron`) is what the platform runs.",
+      "properties": {
+        "mode": {
+          "enum": [
+            "every",
+            "custom"
+          ]
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "unit": {
+          "enum": [
+            "minutes",
+            "hours",
+            "days",
+            "weeks",
+            "months"
+          ]
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^[0-9]{1,2}:[0-9]{1,2}$"
+        },
+        "minute": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 59
+        },
+        "days": {
+          "type": "array",
+          "maxItems": 7,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6
+          }
+        },
+        "dom": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 31
+        },
+        "cron": {
+          "type": "string",
+          "maxLength": 128
+        }
+      }
+    },
+    "keepFor": {
+      "type": "object",
+      "required": [
+        "n",
+        "unit"
+      ],
+      "additionalProperties": false,
+      "description": "How long something is kept. `never` keeps it until it is removed.",
+      "properties": {
+        "n": {
+          "type": "number",
+          "minimum": 0
+        },
+        "unit": {
+          "enum": [
+            "seconds",
+            "minutes",
+            "hours",
+            "days",
+            "never"
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "unit": {
+            "const": "never"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "n": {
+            "exclusiveMinimum": 0
+          }
+        }
+      }
+    },
+    "validFor": {
+      "type": "object",
+      "required": [
+        "n",
+        "unit"
+      ],
+      "additionalProperties": false,
+      "description": "How long a token is valid.",
+      "properties": {
+        "n": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "unit": {
+          "enum": [
+            "seconds",
+            "minutes",
+            "hours",
+            "days"
+          ]
+        }
+      }
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000
+    },
+    "cfg.t.http": {
+      "type": "object",
+      "required": [
+        "method"
+      ],
+      "additionalProperties": false,
+      "description": "A web request arrives. The function's address is its route followed by `suffix`.",
+      "properties": {
+        "method": {
+          "enum": [
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE"
+          ]
+        },
+        "suffix": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^(?:(?:/(?::[A-Za-z_][A-Za-z0-9_]*|[a-z0-9-]+))+)?$",
+          "default": "",
+          "description": "Empty, or parts such as `/orders` and `/:id`. A part that starts with `:` catches that part of the address and hands it on as params.<name>."
+        },
+        "who": {
+          "enum": [
+            "anyone",
+            "key"
+          ],
+          "default": "anyone",
+          "description": "`key` answers only a caller with an API key of this function."
+        },
+        "fields": {
+          "$ref": "#/$defs/fields"
+        }
+      }
+    },
+    "cfg.t.form": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A form on one of the slice's sites is sent. It is answered at POST <route>.",
+      "properties": {
+        "site": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "The path the site is mounted at, used to say which page the form was on."
+        },
+        "fields": {
+          "$ref": "#/$defs/fields"
+        },
+        "then": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "Editor data: where the editor sends the visitor next."
+        }
+      }
+    },
+    "cfg.t.queue": {
+      "type": "object",
+      "required": [
+        "queue"
+      ],
+      "additionalProperties": false,
+      "description": "A message arrives on a queue. The flow runs once for each message.",
+      "properties": {
+        "queue": {
+          "$ref": "#/$defs/queueName"
+        }
+      }
+    },
+    "cfg.t.cron": {
+      "type": "object",
+      "required": [
+        "cron"
+      ],
+      "additionalProperties": false,
+      "description": "A schedule fires. Times are UTC.",
+      "properties": {
+        "cron": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^\\S+(?:\\s+\\S+){4}$",
+          "description": "Five fields: minute (0-59), hour (0-23), day of the month (1-31), month (1-12), day of the week (0-6). Each is `*`, a number, a range such as `1-5`, a list such as `1,15`, or a step such as `*/10`."
+        },
+        "sch": {
+          "$ref": "#/$defs/schedule"
+        }
+      }
+    },
+    "cfg.b.find": {
+      "type": "object",
+      "required": [
+        "coll"
+      ],
+      "additionalProperties": false,
+      "description": "Find documents of a collection by what they hold. Every condition must match, and there are at most 8.",
+      "properties": {
+        "coll": {
+          "$ref": "#/$defs/name"
+        },
+        "filters": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/filterRow"
+          }
+        },
+        "limit": {
+          "$ref": "#/$defs/limit",
+          "default": 50
+        },
+        "newest": {
+          "type": "boolean",
+          "default": false
+        },
+        "all": {
+          "type": "boolean",
+          "default": false,
+          "description": "Read every match, up to 10,000 documents."
+        }
+      }
+    },
+    "cfg.b.get": {
+      "type": "object",
+      "required": [
+        "coll",
+        "key"
+      ],
+      "additionalProperties": false,
+      "description": "Read one document by its key. One exit if it is there and one if it is not.",
+      "properties": {
+        "coll": {
+          "$ref": "#/$defs/name"
+        },
+        "key": {
+          "$ref": "#/$defs/tpl"
+        }
+      }
+    },
+    "cfg.b.save": {
+      "type": "object",
+      "required": [
+        "coll"
+      ],
+      "additionalProperties": false,
+      "description": "Add a document to a collection, or replace the one at a key.",
+      "properties": {
+        "coll": {
+          "$ref": "#/$defs/name"
+        },
+        "mode": {
+          "enum": [
+            "add",
+            "replace"
+          ],
+          "default": "add"
+        },
+        "key": {
+          "$ref": "#/$defs/tpl"
+        },
+        "from": {
+          "enum": [
+            "fields",
+            "step"
+          ],
+          "default": "fields",
+          "description": "`fields` builds the document from `fields`; `step` takes the object `whole` names."
+        },
+        "fields": {
+          "$ref": "#/$defs/kv"
+        },
+        "whole": {
+          "$ref": "#/$defs/tpl"
+        }
+      }
+    },
+    "cfg.b.update": {
+      "type": "object",
+      "required": [
+        "coll",
+        "key",
+        "set"
+      ],
+      "additionalProperties": false,
+      "description": "Change some fields of a document and keep the rest.",
+      "properties": {
+        "coll": {
+          "$ref": "#/$defs/name"
+        },
+        "key": {
+          "$ref": "#/$defs/tpl"
+        },
+        "set": {
+          "$ref": "#/$defs/kv"
+        }
+      }
+    },
+    "cfg.b.delete": {
+      "type": "object",
+      "required": [
+        "coll",
+        "key"
+      ],
+      "additionalProperties": false,
+      "description": "Delete one document by its key.",
+      "properties": {
+        "coll": {
+          "$ref": "#/$defs/name"
+        },
+        "key": {
+          "$ref": "#/$defs/tpl"
+        }
+      }
+    },
+    "cfg.b.sqlFind": {
+      "type": "object",
+      "required": [
+        "db",
+        "table"
+      ],
+      "additionalProperties": false,
+      "description": "Read rows of a table.",
+      "properties": {
+        "db": {
+          "$ref": "#/$defs/dbName"
+        },
+        "table": {
+          "$ref": "#/$defs/ident"
+        },
+        "where": {
+          "$ref": "#/$defs/where"
+        },
+        "order": {
+          "$ref": "#/$defs/identOrEmpty",
+          "description": "The column to order by, or empty to take the rows as they come."
+        },
+        "dir": {
+          "enum": [
+            "asc",
+            "desc"
+          ],
+          "default": "asc"
+        },
+        "limit": {
+          "$ref": "#/$defs/limit",
+          "default": 100
+        }
+      }
+    },
+    "cfg.b.sqlAdd": {
+      "type": "object",
+      "required": [
+        "db",
+        "table",
+        "values"
+      ],
+      "additionalProperties": false,
+      "description": "Add a row to a table.",
+      "properties": {
+        "db": {
+          "$ref": "#/$defs/dbName"
+        },
+        "table": {
+          "$ref": "#/$defs/ident"
+        },
+        "values": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/colRow"
+          }
+        }
+      }
+    },
+    "cfg.b.sqlChange": {
+      "type": "object",
+      "required": [
+        "db",
+        "table",
+        "set"
+      ],
+      "additionalProperties": false,
+      "description": "Change columns of the rows that match, or of every row when `every` is set.",
+      "properties": {
+        "db": {
+          "$ref": "#/$defs/dbName"
+        },
+        "table": {
+          "$ref": "#/$defs/ident"
+        },
+        "set": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/colRow"
+          }
+        },
+        "where": {
+          "$ref": "#/$defs/where"
+        },
+        "every": {
+          "type": "boolean",
+          "default": false,
+          "description": "Say it on purpose to change every row when there is no condition."
+        }
+      }
+    },
+    "cfg.b.sqlRemove": {
+      "type": "object",
+      "required": [
+        "db",
+        "table"
+      ],
+      "additionalProperties": false,
+      "description": "Remove the rows that match, or every row when `every` is set.",
+      "properties": {
+        "db": {
+          "$ref": "#/$defs/dbName"
+        },
+        "table": {
+          "$ref": "#/$defs/ident"
+        },
+        "where": {
+          "$ref": "#/$defs/where"
+        },
+        "every": {
+          "type": "boolean",
+          "default": false,
+          "description": "Say it on purpose to remove every row when there is no condition."
+        }
+      }
+    },
+    "cfg.b.qPush": {
+      "type": "object",
+      "required": [
+        "queue",
+        "body"
+      ],
+      "additionalProperties": false,
+      "description": "Put a message on a queue. The message is an object.",
+      "properties": {
+        "queue": {
+          "$ref": "#/$defs/name"
+        },
+        "body": {
+          "$ref": "#/$defs/j"
+        }
+      }
+    },
+    "cfg.b.qPop": {
+      "type": "object",
+      "required": [
+        "queue"
+      ],
+      "additionalProperties": false,
+      "description": "Take the oldest message off a queue, if there is one.",
+      "properties": {
+        "queue": {
+          "$ref": "#/$defs/name"
+        }
+      }
+    },
+    "cfg.b.blobPut": {
+      "type": "object",
+      "required": [
+        "bucket",
+        "name"
+      ],
+      "additionalProperties": false,
+      "description": "Store a file in a bucket under a name.",
+      "properties": {
+        "bucket": {
+          "$ref": "#/$defs/name"
+        },
+        "name": {
+          "$ref": "#/$defs/tpl"
+        },
+        "content": {
+          "$ref": "#/$defs/tpl"
+        },
+        "type": {
+          "$ref": "#/$defs/mimeType",
+          "default": "auto"
+        }
+      }
+    },
+    "cfg.b.blobGet": {
+      "type": "object",
+      "required": [
+        "bucket",
+        "name"
+      ],
+      "additionalProperties": false,
+      "description": "Read a file from a bucket. One exit if it is there and one if it is not.",
+      "properties": {
+        "bucket": {
+          "$ref": "#/$defs/name"
+        },
+        "name": {
+          "$ref": "#/$defs/tpl"
+        }
+      }
+    },
+    "cfg.b.cacheSet": {
+      "type": "object",
+      "required": [
+        "key",
+        "value",
+        "ttl"
+      ],
+      "additionalProperties": false,
+      "description": "Keep a value in the cache under a key, for a while or until it is removed.",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/tpl"
+        },
+        "value": {
+          "$ref": "#/$defs/tpl"
+        },
+        "ttl": {
+          "$ref": "#/$defs/keepFor"
+        }
+      }
+    },
+    "cfg.b.cacheGet": {
+      "type": "object",
+      "required": [
+        "key"
+      ],
+      "additionalProperties": false,
+      "description": "Read a value from the cache. One exit if it is there and one if it is not.",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/tpl"
+        }
+      }
+    },
+    "cfg.b.cacheDel": {
+      "type": "object",
+      "required": [
+        "key"
+      ],
+      "additionalProperties": false,
+      "description": "Remove a key from the cache.",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/tpl"
+        }
+      }
+    },
+    "cfg.b.lockTake": {
+      "type": "object",
+      "required": [
+        "name",
+        "ttl"
+      ],
+      "additionalProperties": false,
+      "description": "Take a lock so one run at a time does work that must happen once. It lets go by itself after `ttl` seconds.",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/tpl"
+        },
+        "ttl": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600
+        }
+      }
+    },
+    "cfg.b.lockRelease": {
+      "type": "object",
+      "required": [
+        "take"
+      ],
+      "additionalProperties": false,
+      "description": "Let go of a lock that an earlier lock step took.",
+      "properties": {
+        "take": {
+          "type": "string",
+          "pattern": "^(?:[A-Za-z0-9_-]{1,32})?$",
+          "description": "The id of the step that took the lock."
+        }
+      }
+    },
+    "cfg.b.live": {
+      "type": "object",
+      "required": [
+        "channel",
+        "msg"
+      ],
+      "additionalProperties": false,
+      "description": "Push a message to every browser listening on a channel.",
+      "properties": {
+        "channel": {
+          "$ref": "#/$defs/tpl"
+        },
+        "msg": {
+          "$ref": "#/$defs/j"
+        }
+      }
+    },
+    "cfg.d.who": {
+      "type": "object",
+      "required": [
+        "token"
+      ],
+      "additionalProperties": false,
+      "description": "Read the signed-in token a caller sent. One exit if it is good and one if it is not.",
+      "properties": {
+        "token": {
+          "$ref": "#/$defs/tpl"
+        }
+      }
+    },
+    "cfg.d.token": {
+      "type": "object",
+      "required": [
+        "subject",
+        "ttl"
+      ],
+      "additionalProperties": false,
+      "description": "Make a token that shows someone is signed in.",
+      "properties": {
+        "subject": {
+          "$ref": "#/$defs/tpl"
+        },
+        "claims": {
+          "$ref": "#/$defs/kv"
+        },
+        "ttl": {
+          "$ref": "#/$defs/validFor"
+        }
+      }
+    },
+    "cfg.x.http": {
+      "type": "object",
+      "required": [
+        "method",
+        "url"
+      ],
+      "additionalProperties": false,
+      "description": "Send a request to a service outside Drift and use what it answers.",
+      "properties": {
+        "method": {
+          "enum": [
+            "GET",
+            "HEAD",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE"
+          ]
+        },
+        "url": {
+          "$ref": "#/$defs/tpl"
+        },
+        "query": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/kvRow"
+          }
+        },
+        "headers": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/headerRow"
+          }
+        },
+        "auth": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "How the request signs in. The secret is read from the function's declared secrets and never shown.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "none",
+                "bearer",
+                "basic",
+                "header",
+                "query"
+              ],
+              "default": "none"
+            },
+            "secret": {
+              "$ref": "#/$defs/secretName"
+            },
+            "name": {
+              "$ref": "#/$defs/headerName",
+              "description": "The header or parameter that carries the key."
+            },
+            "user": {
+              "$ref": "#/$defs/tpl"
+            }
+          }
+        },
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "none",
+                "json",
+                "form",
+                "text"
+              ],
+              "default": "none"
+            },
+            "json": {
+              "$ref": "#/$defs/j"
+            },
+            "form": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "$ref": "#/$defs/kvRow"
+              }
+            },
+            "text": {
+              "$ref": "#/$defs/tpl"
+            }
+          }
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30,
+          "default": 10
+        },
+        "retries": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5,
+          "default": 0
+        },
+        "fail": {
+          "type": "boolean",
+          "default": true,
+          "description": "true treats an answer of 400 or more as a failure of the step."
+        },
+        "sample": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "description": "What a test uses in place of a real call that would change something outside.",
+          "properties": {
+            "status": {
+              "type": [
+                "integer",
+                "string"
+              ]
+            },
+            "body": {
+              "description": "The answer's body: JSON text, or the value itself."
+            }
+          }
+        }
+      }
+    },
+    "cfg.x.slice": {
+      "type": "object",
+      "required": [
+        "slice",
+        "method",
+        "path"
+      ],
+      "additionalProperties": false,
+      "description": "Call a function of a slice this one is linked to.",
+      "properties": {
+        "slice": {
+          "$ref": "#/$defs/sliceName"
+        },
+        "method": {
+          "enum": [
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE"
+          ]
+        },
+        "path": {
+          "$ref": "#/$defs/tpl"
+        },
+        "withBody": {
+          "type": "boolean",
+          "default": false
+        },
+        "body": {
+          "$ref": "#/$defs/j"
+        }
+      }
+    },
+    "cfg.x.wait": {
+      "type": "object",
+      "required": [
+        "n",
+        "unit"
+      ],
+      "additionalProperties": false,
+      "description": "Pause for a moment before the next step. Time spent waiting counts against the flow's timeout.",
+      "properties": {
+        "n": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "unit": {
+          "enum": [
+            "seconds",
+            "minutes"
+          ]
+        }
+      }
+    },
+    "cfg.l.if": {
+      "type": "object",
+      "required": [
+        "cond"
+      ],
+      "additionalProperties": false,
+      "description": "Go one way when a condition is true and another when it is not.",
+      "properties": {
+        "cond": {
+          "$ref": "#/$defs/cond"
+        }
+      }
+    },
+    "cfg.l.switch": {
+      "type": "object",
+      "required": [
+        "value",
+        "cases"
+      ],
+      "additionalProperties": false,
+      "description": "Go one of several ways, depending on a value. Each case is an exit named by its id, and there is always an `other` exit.",
+      "properties": {
+        "value": {
+          "$ref": "#/$defs/tpl"
+        },
+        "cases": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "v": {
+                "$ref": "#/$defs/tpl"
+              }
+            }
+          }
+        }
+      }
+    },
+    "cfg.l.each": {
+      "type": "object",
+      "required": [
+        "list"
+      ],
+      "additionalProperties": false,
+      "description": "Do the same steps for every item of a list, one after the other. Steps for each item hang from the `each` exit and what comes after hangs from `done`.",
+      "properties": {
+        "list": {
+          "$ref": "#/$defs/tpl"
+        },
+        "limit": {
+          "$ref": "#/$defs/limit",
+          "default": 100
+        },
+        "collect": {
+          "$ref": "#/$defs/tpl"
+        }
+      }
+    },
+    "cfg.l.list": {
+      "type": "object",
+      "required": [
+        "op",
+        "list"
+      ],
+      "additionalProperties": false,
+      "description": "Keep, sort, count, join or pick from a list.",
+      "properties": {
+        "op": {
+          "enum": [
+            "keep",
+            "sort",
+            "first",
+            "pick",
+            "join",
+            "unique",
+            "count"
+          ]
+        },
+        "list": {
+          "$ref": "#/$defs/tpl"
+        },
+        "cond": {
+          "$ref": "#/$defs/cond"
+        },
+        "by": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "dir": {
+          "enum": [
+            "asc",
+            "desc"
+          ],
+          "default": "asc"
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "field": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "sep": {
+          "type": "string",
+          "maxLength": 256
+        }
+      }
+    },
+    "cfg.l.set": {
+      "type": "object",
+      "required": [
+        "rows"
+      ],
+      "additionalProperties": false,
+      "description": "Make named values to use in the steps after it.",
+      "properties": {
+        "rows": {
+          "$ref": "#/$defs/kv"
+        }
+      }
+    },
+    "cfg.l.log": {
+      "type": "object",
+      "required": [
+        "msg"
+      ],
+      "additionalProperties": false,
+      "description": "Add a line to the function's log.",
+      "properties": {
+        "msg": {
+          "$ref": "#/$defs/tpl"
+        }
+      }
+    },
+    "cfg.n.note": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A note on the canvas for whoever reads the flow. It does nothing and is not counted as a step.",
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "cfg.r.end": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Answer the caller, or end the run as a success or a failure.",
+      "properties": {
+        "outcome": {
+          "enum": [
+            "ok",
+            "fail"
+          ],
+          "default": "ok",
+          "description": "For a flow started by a queue or a schedule: `fail` makes the message be tried again."
+        },
+        "status": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599,
+          "default": 200
+        },
+        "kind": {
+          "enum": [
+            "json",
+            "text",
+            "redirect",
+            "none"
+          ],
+          "default": "json"
+        },
+        "json": {
+          "$ref": "#/$defs/j"
+        },
+        "text": {
+          "$ref": "#/$defs/tpl"
+        },
+        "location": {
+          "$ref": "#/$defs/tpl"
+        },
+        "message": {
+          "$ref": "#/$defs/tpl"
+        },
+        "headers": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/headerRow"
+          }
+        }
+      }
+    },
+    "node": {
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "name",
+        "cfg"
+      ],
+      "additionalProperties": false,
+      "description": "One step.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "enum": [
+            "t.http",
+            "t.form",
+            "t.queue",
+            "t.cron",
+            "b.find",
+            "b.get",
+            "b.save",
+            "b.update",
+            "b.delete",
+            "b.sqlFind",
+            "b.sqlAdd",
+            "b.sqlChange",
+            "b.sqlRemove",
+            "b.qPush",
+            "b.qPop",
+            "b.blobPut",
+            "b.blobGet",
+            "b.cacheSet",
+            "b.cacheGet",
+            "b.cacheDel",
+            "b.lockTake",
+            "b.lockRelease",
+            "b.live",
+            "d.who",
+            "d.token",
+            "x.http",
+            "x.slice",
+            "x.wait",
+            "l.if",
+            "l.switch",
+            "l.each",
+            "l.list",
+            "l.set",
+            "l.log",
+            "n.note",
+            "r.end"
+          ],
+          "description": "What the step does. A type that starts with `t.` is a trigger."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "What the step is called, in failure messages and in the editor."
+        },
+        "x": {
+          "type": "number",
+          "minimum": -10000000,
+          "maximum": 10000000,
+          "description": "Editor data: where the step sits on the canvas."
+        },
+        "y": {
+          "type": "number",
+          "minimum": -10000000,
+          "maximum": 10000000
+        },
+        "h": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10000000
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "off": {
+          "type": "boolean",
+          "default": false,
+          "description": "A step that is off is skipped: the run goes on to the step after it."
+        },
+        "onError": {
+          "enum": [
+            "stop",
+            "continue",
+            "branch"
+          ],
+          "default": "stop",
+          "description": "What happens when the step fails: stop the run, carry on with the first exit, or take the `error` exit."
+        },
+        "info": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "cfg": {
+          "type": "object",
+          "description": "What the step is set to. Its keys depend on `type`, and a key the type does not have is refused."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "t.http"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.t.http"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "t.form"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.t.form"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "t.queue"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.t.queue"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "t.cron"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.t.cron"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "b.find"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.b.find"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "b.get"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.b.get"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "b.save"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.b.save"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "b.update"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.b.update"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "b.delete"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.b.delete"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "b.sqlFind"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.b.sqlFind"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "b.sqlAdd"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.b.sqlAdd"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "b.sqlChange"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.b.sqlChange"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "b.sqlRemove"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.b.sqlRemove"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "b.qPush"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.b.qPush"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "b.qPop"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.b.qPop"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "b.blobPut"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.b.blobPut"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "b.blobGet"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.b.blobGet"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "b.cacheSet"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.b.cacheSet"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "b.cacheGet"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.b.cacheGet"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "b.cacheDel"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.b.cacheDel"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "b.lockTake"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.b.lockTake"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "b.lockRelease"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.b.lockRelease"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "b.live"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.b.live"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "d.who"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.d.who"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "d.token"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.d.token"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "x.http"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.x.http"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "x.slice"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.x.slice"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "x.wait"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.x.wait"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "l.if"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.l.if"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "l.switch"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.l.switch"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "l.each"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.l.each"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "l.list"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.l.list"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "l.set"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.l.set"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "l.log"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.l.log"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "n.note"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.n.note"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "r.end"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cfg": {
+                "$ref": "#/$defs/cfg.r.end"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "edge": {
+      "type": "object",
+      "required": [
+        "id",
+        "from",
+        "port",
+        "to"
+      ],
+      "additionalProperties": false,
+      "description": "A connection from an exit (port) of one step to the step it leads to.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "from": {
+          "$ref": "#/$defs/id"
+        },
+        "port": {
+          "$ref": "#/$defs/id",
+          "description": "The exit: `out`, or the step's own (`yes` and `no`, `found` and `missing`, `each` and `done`, a case's id and `other`, and so on), or `error` on a step set to take the error exit."
+        },
+        "to": {
+          "$ref": "#/$defs/id"
+        }
+      }
+    }
+  }
+}

@@ -23,6 +23,9 @@ type atomicRecord struct {
 	Backend   string `json:"backend"`
 	Language  string `json:"language"`
 	CreatedAt string `json:"created_at"`
+	// Kind is "flow" for a function whose program is a flow file, and absent for
+	// code. A flow is a Node function underneath, and is listed as what serves it.
+	Kind string `json:"kind,omitempty"`
 }
 
 // deployed reports whether anything has been deployed into this slot. The
@@ -82,6 +85,9 @@ func langOrDefault(r atomicRecord) string {
 	// label every slot a tenant bought as a Go function.
 	if !r.deployed() {
 		return "—"
+	}
+	if r.Kind == "flow" {
+		return "flow"
 	}
 	switch r.Language {
 	// "native" is the historical label for Go and the api still returns it for

@@ -270,7 +270,20 @@ func applyAtomic(m *Manifest, out io.Writer) error {
 	if err != nil {
 		return err // a missing handler, a mixed-language backend — surface loudly
 	}
-	return applyAtomicBackends(backends, out)
+	return applyAtomicBackends(backends, flowSpecs(specs), out)
+}
+
+// flowSpecs is the Functions of specs that a flow file serves, in the order of
+// their booking keys. They are shipped after the code: a flow has no build.
+func flowSpecs(specs []atomic_cmd.FunctionSpec) []atomic_cmd.FunctionSpec {
+	var flows []atomic_cmd.FunctionSpec
+	for _, s := range specs {
+		if s.IsFlow() {
+			flows = append(flows, s)
+		}
+	}
+	sort.Slice(flows, func(i, j int) bool { return flows[i].Name < flows[j].Name })
+	return flows
 }
 
 // backendUnchanged reports whether every function in el already matches the
@@ -294,17 +307,18 @@ func backendUnchanged(el atomic_cmd.Backend, digest string, deployed map[string]
 	return true
 }
 
-// applyAtomicBackends deploys the project's Atomic functions Backend by Backend.
-// Each Go backend is staged + dependency-resolved once, then every function is
-// compiled and shipped; an unchanged backend is skipped wholesale.
+// applyAtomicBackends deploys the project's Atomic functions Backend by Backend,
+// and then its flows. Each Go backend is staged + dependency-resolved once, then
+// every function is compiled and shipped; an unchanged backend is skipped
+// wholesale.
 //
 // A function refused by the platform stops the run: nothing in a later
-// backend is attempted. The error that stops it names every function this run
-// had already deployed and every one it never attempted, and says that
-// Backbone — which always applies before Atomic (applySliceInOrder) — was
-// already applied, so the person reading it knows exactly what state the
+// backend is attempted, and neither is a flow. The error that stops it names every
+// function this run had already deployed and every one it never attempted, and
+// says that Backbone — which always applies before Atomic (applySliceInOrder) —
+// was already applied, so the person reading it knows exactly what state the
 // slice is in.
-func applyAtomicBackends(backends []atomic_cmd.Backend, out io.Writer) error {
+func applyAtomicBackends(backends []atomic_cmd.Backend, flows []atomic_cmd.FunctionSpec, out io.Writer) error {
 	fmt.Fprintf(out, "  %s\n", common.AtomicHeader())
 
 	// (Route collisions are caught pre-network in checkRouteCollisions, run by
@@ -321,6 +335,13 @@ func applyAtomicBackends(backends []atomic_cmd.Backend, out io.Writer) error {
 
 	deployedCount, skippedCount := 0, 0
 	var landed []string
+
+	// What a stop leaves unattempted: every backend after the one that stopped it,
+	// and the flows, which are shipped last.
+	after := func(i int) []atomic_cmd.Backend {
+		rest := append([]atomic_cmd.Backend(nil), backends[i+1:]...)
+		return append(rest, flowGroup(flows)...)
+	}
 	for i, el := range backends {
 		// One flat digest per backend — any top-level source change rebuilds all
 		// its functions; named-backend subdirs never bleed into a Default digest.
@@ -352,7 +373,7 @@ func applyAtomicBackends(backends []atomic_cmd.Backend, out io.Writer) error {
 			landed = append(landed, succeeded...)
 			if err != nil {
 				return applyAtomicFailure(fmt.Errorf("atomic deploy failed in backend %q: %w", el.Name, err),
-					landed, nil, backends[i+1:])
+					landed, nil, after(i))
 			}
 			deployedCount += len(el.Funcs)
 		case el.Lang == "python" || el.Lang == "node" || el.Lang == "ruby" || el.Lang == "php":
@@ -360,14 +381,14 @@ func applyAtomicBackends(backends []atomic_cmd.Backend, out io.Writer) error {
 			landed = append(landed, succeeded...)
 			if err != nil {
 				return applyAtomicFailure(fmt.Errorf("atomic deploy failed in backend %q: %w", el.Name, err),
-					landed, notAttempted, backends[i+1:])
+					landed, notAttempted, after(i))
 			}
 			deployedCount += len(el.Funcs)
 		case len(el.Funcs) == 1:
 			// One function on its own — every language can be built this way.
 			if err := atomic_cmd.DeployFunction(el.Funcs[0].Spec, true); err != nil {
 				return applyAtomicFailure(fmt.Errorf("atomic deploy failed for %q: %w", el.Funcs[0].MethodPath(), err),
-					landed, nil, backends[i+1:])
+					landed, nil, after(i))
 			}
 			fmt.Fprintf(out, "    %s %s\n", common.Check(), el.Funcs[0].MethodPath())
 			landed = append(landed, el.Funcs[0].MethodPath())
@@ -376,8 +397,36 @@ func applyAtomicBackends(backends []atomic_cmd.Backend, out io.Writer) error {
 			err := fmt.Errorf("backend %q is %s with %d functions — multi-function %s "+
 				"backends aren't built yet; keep one function per folder for %s until it lands",
 				el.Name, el.Lang, len(el.Funcs), el.Lang, el.Lang)
-			return applyAtomicFailure(err, landed, nil, backends[i+1:])
+			return applyAtomicFailure(err, landed, nil, after(i))
 		}
+	}
+
+	// The flows, after the code: a flow is nothing to build, so it ships as the one
+	// file it is, and is left alone when the file and its declaration are what the
+	// slice recorded at its last deploy.
+	if len(flows) > 0 && len(backends) > 0 {
+		fmt.Fprintf(out, "  %s\n", common.Hint("flows"))
+	}
+	for i, f := range flows {
+		raw, err := readFlowFile(f.Dir, f.Flow)
+		if err != nil {
+			return applyAtomicFailure(fmt.Errorf("atomic deploy failed for flow %q: %w", f.Name, err),
+				landed, flowNames(flows[i+1:]), nil)
+		}
+		method, name := f.Wire()
+		if !forceRedeploy && deployed[atomic_cmd.DeployedKey(method, name)] == atomic_cmd.FlowDeployDigest(raw, f) {
+			fmt.Fprintf(out, "    %s %s %s\n", common.Check(), f.Name, common.Hint("flow (unchanged)"))
+			skippedCount++
+			landed = append(landed, f.Name)
+			continue
+		}
+		if err := atomic_cmd.DeployFlow(f, raw); err != nil {
+			return applyAtomicFailure(fmt.Errorf("atomic deploy failed for flow %q: %w", f.Name, err),
+				landed, flowNames(flows[i+1:]), nil)
+		}
+		fmt.Fprintf(out, "    %s %s %s\n", common.Check(), f.Name, common.Hint("flow"))
+		landed = append(landed, f.Name)
+		deployedCount++
 	}
 
 	if skippedCount > 0 {
@@ -385,6 +434,29 @@ func applyAtomicBackends(backends []atomic_cmd.Backend, out io.Writer) error {
 	}
 	fmt.Fprintln(out)
 	return nil
+}
+
+// flowNames lists the booking keys of flows, for a summary of what a run never
+// reached.
+func flowNames(flows []atomic_cmd.FunctionSpec) []string {
+	names := make([]string, len(flows))
+	for i, f := range flows {
+		names[i] = f.Name
+	}
+	return names
+}
+
+// flowGroup presents the flows as one group of functions to a summary that lists
+// the functions of the backends a run never reached: none when there is no flow.
+func flowGroup(flows []atomic_cmd.FunctionSpec) []atomic_cmd.Backend {
+	if len(flows) == 0 {
+		return nil
+	}
+	group := atomic_cmd.Backend{Name: "flows"}
+	for _, f := range flows {
+		group.Funcs = append(group.Funcs, atomic_cmd.BackendFunc{Spec: f})
+	}
+	return []atomic_cmd.Backend{group}
 }
 
 // applyAtomicFailure wraps a refused function's error with what this run of

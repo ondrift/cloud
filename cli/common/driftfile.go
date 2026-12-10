@@ -61,14 +61,29 @@ func DriftfileSchemaPath() (string, error) {
 	return filepath.Join(home, ".drift", "driftfile.schema.json"), nil
 }
 
-// RefreshDriftfileSchema brings the local copy up to date, best-effort. Called
+// RefreshDriftfileSchema brings the local copies of the platform's formats up to
+// date, best-effort: the Driftfile's, and the flow format's (flowschema.go), asked
+// for side by side so the second costs no more time than the first. Called
 // automatically on the first API contact of each invocation.
 //
 // Every failure is silent by design: this runs alongside whatever the user
 // actually asked for, and a schema refresh must never be the reason a deploy
 // or a login appears to fail.
 func RefreshDriftfileSchema() {
-	driftfileRefreshOnce.Do(refreshDriftfileSchema)
+	driftfileRefreshOnce.Do(refreshSchemas)
+}
+
+// refreshSchemas is the one refresh: both formats, concurrently, each bounded by
+// its own short timeout.
+func refreshSchemas() {
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		refreshFlowSchema()
+	}()
+	refreshDriftfileSchema()
+	wg.Wait()
 }
 
 // ResetDriftfileSchemaRefresh lets the next RefreshDriftfileSchema attempt the
@@ -220,7 +235,11 @@ func driftfileVersionOf(raw []byte) string {
 //
 // 3.0.0 removes `tests`, which the compiler no longer writes: a `test` block is
 // refused at compile time.
-const ImplementedDriftfileFormat = "3.0.0"
+//
+// 3.1.0 adds `flow` on a function, which the compiler writes from the `flow`
+// attribute of a `function` block: the path of a flow file that serves the function
+// in place of a handler.
+const ImplementedDriftfileFormat = "3.1.0"
 
 // DriftfileFormatHeader carries ImplementedDriftfileFormat on every
 // authenticated request.

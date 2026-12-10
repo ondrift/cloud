@@ -86,7 +86,17 @@ type FunctionSpec struct {
 	// defaults apply (500 ms, 3 attempts).
 	PollMS   int
 	MaxRetry int
+	// Flow is the path, relative to the Driftfile, of the flow file that serves the
+	// Function in place of a handler: "flows/orders.flow.json". Empty for a
+	// Function that is code. A flow has no source folder, so Dir holds the
+	// Driftfile's own directory, which the path is relative to.
+	Flow string
 }
+
+// IsFlow reports whether a flow file serves this Function. A flow is built from
+// no source and in no language, so BuildBackends leaves it out and the deploy
+// ships it by DeployFlow.
+func (s FunctionSpec) IsFlow() bool { return s.Flow != "" }
 
 // IsConcurrent reports whether the Function was declared concurrent, in either
 // spelling. Only a buffered Go Function reached over HTTP may be (see
@@ -297,7 +307,17 @@ func BackendDir(atomicRoot, backend string) string {
 // Every failure here is a manifest that cannot be built — a handler that is not
 // there, a backend written in two languages — and every one is found offline,
 // before a single byte is uploaded.
+//
+// A flow is not built: it has no source and no language, so it belongs to no
+// backend's build and is left out. A project of flows alone builds nothing.
 func BuildBackends(specs []FunctionSpec) ([]Backend, error) {
+	code := make([]FunctionSpec, 0, len(specs))
+	for _, s := range specs {
+		if !s.IsFlow() {
+			code = append(code, s)
+		}
+	}
+	specs = code
 	if len(specs) == 0 {
 		return nil, nil
 	}
