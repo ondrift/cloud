@@ -1,11 +1,12 @@
 // Package wallet is `drift wallet`: the euro balance on your account, what has
-// moved through it, and a top-up.
+// moved through it, your invoices, and a top-up.
 //
-// The platform's payments service owns the ledger and every decision about money
-// (the smallest top-up, what is credited, and when). These commands only ask the
-// api's /ops/wallet routes and print the answer; the CLI holds no copy of a
-// minimum or a price. The account is the signed-in one: no command here names an
-// account, and the api would ignore one if it were sent.
+// The platform's payments service owns the ledger, the invoices and every
+// decision about money (the smallest top-up, what is credited, and when). These
+// commands only ask the api's /ops/wallet routes and print the answer; the CLI
+// holds no copy of a minimum, a price or a tax rule. The account is the signed-in
+// one: no command here names an account, and the api would ignore one if it were
+// sent.
 package wallet
 
 import (
@@ -28,16 +29,19 @@ import (
 func GetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "wallet",
-		Short: "Your euro balance: see it, see its history, add to it",
+		Short: "Your euro balance and its invoices: see them, add to it",
 		Long: "Your account holds a balance in euros. It is money you have paid in and not\n" +
 			"yet spent; nothing is ever taken from it except for a price shown to you\n" +
-			"first.",
+			"first. Every confirmed top-up earns an invoice, and these commands print\n" +
+			"what the platform sent.",
 		Example: "  drift wallet balance\n" +
 			"  drift wallet history\n" +
+			"  drift wallet invoices\n" +
+			"  drift wallet invoice DR000042\n" +
 			"  drift wallet topup 10",
 		GroupID: "account",
 	}
-	cmd.AddCommand(getBalanceCmd(), getHistoryCmd(), getTopUpCmd())
+	cmd.AddCommand(getBalanceCmd(), getHistoryCmd(), getInvoicesCmd(), getInvoiceCmd(), getTopUpCmd())
 	return cmd
 }
 
@@ -172,10 +176,195 @@ func getHistoryCmd() *cobra.Command {
 	return cmd
 }
 
+// invoiceParty is one side of an invoice, as the platform sent it. The seller
+// carries the company and VAT numbers, the buyer the VAT ID and the invoice
+// email; the fields the platform left out are left out here too.
+type invoiceParty struct {
+	Name                      string   `json:"name"`
+	AddressLines              []string `json:"address_lines,omitempty"`
+	PostalCode                string   `json:"postal_code,omitempty"`
+	City                      string   `json:"city,omitempty"`
+	Country                   string   `json:"country,omitempty"`
+	CompanyRegistrationNumber string   `json:"company_registration_number,omitempty"`
+	VATNumber                 string   `json:"vat_number,omitempty"`
+	VATID                     string   `json:"vat_id,omitempty"`
+	InvoiceEmail              string   `json:"invoice_email,omitempty"`
+}
+
+// invoiceDoc is one invoice or credit note exactly as the platform sent it.
+// GrossCents is signed: negative on a credit note. VATRateBP is basis points,
+// printed as sent, never turned into a percentage here.
+type invoiceDoc struct {
+	Number      string       `json:"number"`
+	Account     string       `json:"account"`
+	Seller      invoiceParty `json:"seller"`
+	Buyer       invoiceParty `json:"buyer"`
+	Date        time.Time    `json:"date"`
+	Description string       `json:"description"`
+	GrossCents  int64        `json:"gross_cents"`
+	NetCents    int64        `json:"net_cents"`
+	VATRateBP   int64        `json:"vat_rate_bp"`
+	VATCents    int64        `json:"vat_cents"`
+	Treatment   string       `json:"treatment"`
+	RefersTo    string       `json:"refers_to,omitempty"`
+	Mock        bool         `json:"mock,omitempty"`
+	MockNotice  string       `json:"mock_notice,omitempty"`
+}
+
+func getInvoicesCmd() *cobra.Command {
+	var (
+		limit  int
+		before string
+		asJSON bool
+	)
+	cmd := &cobra.Command{
+		Use:          "invoices",
+		Short:        "List your invoices, newest first",
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		Example: "  drift wallet invoices\n" +
+			"  drift wallet invoices --limit 100\n" +
+			"  drift wallet invoices --before 2026-11-02T10:00:00Z",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if limit < 1 || limit > 200 {
+				return fmt.Errorf("--limit must be between 1 and 200")
+			}
+			q := url.Values{"limit": {strconv.Itoa(limit)}}
+			if before != "" {
+				if _, err := time.Parse(time.RFC3339Nano, before); err != nil {
+					return fmt.Errorf("--before must be a date and time from a previous page, like 2026-11-02T10:00:00Z")
+				}
+				q.Set("before", before)
+			}
+			body, err := call("GET", "/ops/wallet/invoices", q, nil, "read your invoices")
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				fmt.Println(strings.TrimSpace(string(body)))
+				return nil
+			}
+			var page struct {
+				Invoices []invoiceDoc `json:"invoices"`
+			}
+			if err := json.Unmarshal(body, &page); err != nil {
+				return fmt.Errorf("the platform returned an invoice list this version cannot read: %w", err)
+			}
+			if len(page.Invoices) == 0 {
+				if before != "" {
+					fmt.Println("No older invoices.")
+				} else {
+					fmt.Println("No invoices yet.")
+				}
+				return nil
+			}
+
+			w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+			fmt.Fprintln(w, "WHEN\tNUMBER\tWHAT\tAMOUNT")
+			for _, inv := range page.Invoices {
+				fmt.Fprintf(w, "%s\t%s\t%s\t%s\n",
+					inv.Date.Local().Format("2006-01-02 15:04:05"),
+					inv.Number,
+					dashIfEmpty(inv.Description),
+					formatSigned(inv.GrossCents),
+				)
+			}
+			if err := w.Flush(); err != nil {
+				return err
+			}
+			if len(page.Invoices) >= limit {
+				oldest := page.Invoices[len(page.Invoices)-1].Date
+				fmt.Printf("\n%s\n", common.Hint(fmt.Sprintf("older: drift wallet invoices --before %s", oldest.UTC().Format(time.RFC3339Nano))))
+			}
+			return nil
+		},
+	}
+	cmd.Flags().IntVar(&limit, "limit", defaultHistoryLimit, "invoices per page (1 to 200)")
+	cmd.Flags().StringVar(&before, "before", "", "only invoices older than this date and time, from a previous page")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the platform's reply verbatim")
+	return cmd
+}
+
+func getInvoiceCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:          "invoice <number>",
+		Short:        "Print one invoice, every line the platform sent",
+		Args:         cobra.ExactArgs(1),
+		SilenceUsage: true,
+		Example:      "  drift wallet invoice DR000042",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			body, err := call("GET", "/ops/wallet/invoices/"+url.PathEscape(args[0]), nil, nil, "read your invoice")
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				fmt.Println(strings.TrimSpace(string(body)))
+				return nil
+			}
+			var inv invoiceDoc
+			if err := json.Unmarshal(body, &inv); err != nil {
+				return fmt.Errorf("the platform returned an invoice this version cannot read: %w", err)
+			}
+			return printInvoice(inv)
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the platform's reply verbatim")
+	return cmd
+}
+
+// printInvoice prints one invoice with every line the platform returned. The
+// figures are the platform's: money prints through money.go, the VAT rate as
+// the basis points it came as, and nothing is computed here.
+func printInvoice(inv invoiceDoc) error {
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	row := func(label, value string) { fmt.Fprintf(w, "%s\t%s\n", label, value) }
+	row("NUMBER", inv.Number)
+	row("DATE", inv.Date.Local().Format("2006-01-02 15:04:05"))
+	row("WHAT", dashIfEmpty(inv.Description))
+	row("TREATMENT", dashIfEmpty(inv.Treatment))
+	if inv.RefersTo != "" {
+		row("CORRECTS", inv.RefersTo)
+	}
+	row("GROSS", formatEuros(inv.GrossCents))
+	row("NET", formatEuros(inv.NetCents))
+	row("VAT RATE (BP)", strconv.FormatInt(inv.VATRateBP, 10))
+	row("VAT", formatEuros(inv.VATCents))
+	// One side of the invoice: the name, each address line, then each field
+	// the platform sent, one per line. Fields it left out are not printed.
+	party := func(label string, p invoiceParty, fields ...string) {
+		row(label, p.Name)
+		for _, line := range p.AddressLines {
+			fmt.Fprintf(w, "\t%s\n", line)
+		}
+		for i := 0; i+1 < len(fields); i += 2 {
+			if fields[i+1] != "" {
+				row(label+" "+fields[i], fields[i+1])
+			}
+		}
+	}
+	party("SELLER", inv.Seller,
+		"POSTAL CODE", inv.Seller.PostalCode, "CITY", inv.Seller.City, "COUNTRY", inv.Seller.Country,
+		"COMPANY NO", inv.Seller.CompanyRegistrationNumber, "VAT NO", inv.Seller.VATNumber)
+	party("BUYER", inv.Buyer,
+		"POSTAL CODE", inv.Buyer.PostalCode, "CITY", inv.Buyer.City, "COUNTRY", inv.Buyer.Country,
+		"VAT ID", inv.Buyer.VATID, "INVOICE EMAIL", inv.Buyer.InvoiceEmail)
+	if inv.MockNotice != "" {
+		row("NOTE", inv.MockNotice)
+	}
+	return w.Flush()
+}
+
 type topUpReply struct {
 	PaymentID string `json:"payment_id"`
 	Status    string `json:"status"`
 	PayURL    string `json:"pay_url"`
+	// VATCents, VATRateBP and Treatment are the breakdown of the amount from
+	// the platform's own VAT table. A reply from a platform that does not
+	// send them carries none, and Treatment is empty then.
+	VATCents  int64  `json:"vat_cents"`
+	VATRateBP int64  `json:"vat_rate_bp"`
+	Treatment string `json:"treatment"`
 }
 
 func getTopUpCmd() *cobra.Command {
@@ -184,7 +373,9 @@ func getTopUpCmd() *cobra.Command {
 		Use:   "topup <euros>",
 		Short: "Add euros to your balance",
 		Long: "Starts a top-up of the amount you give, in euros, and prints where to pay.\n" +
-			"The balance moves when the payment is confirmed, not when you run this.\n\n" +
+			"A reply that carries a VAT breakdown prints it before where to pay; a reply\n" +
+			"without one prints none. The balance moves when the payment is confirmed,\n" +
+			"not when you run this.\n\n" +
 			"The smallest top-up is the platform's to say; if the amount is too small the\n" +
 			"refusal tells you what it is.",
 		Args:         cobra.ExactArgs(1),
@@ -231,8 +422,9 @@ func getTopUpCmd() *cobra.Command {
 	return cmd
 }
 
-// printTopUp says what a started top-up is, by the status the platform gave.
-// Only "paid" says the money arrived.
+// printTopUp says what a started top-up is, by the status the platform gave,
+// then the VAT breakdown the platform returned, then where to pay. Only
+// "paid" says the money arrived.
 func printTopUp(cents int64, t topUpReply) {
 	amount := formatEuros(cents)
 	switch t.Status {
@@ -240,12 +432,35 @@ func printTopUp(cents int64, t topUpReply) {
 		fmt.Printf("Topped up %s (payment %s).\n", amount, t.PaymentID)
 	case "pending":
 		fmt.Printf("Started a top-up of %s (payment %s). Your balance moves when it is paid.\n", amount, t.PaymentID)
-		if t.PayURL != "" {
-			fmt.Printf("Pay at: %s\n", t.PayURL)
-		}
 	default:
 		fmt.Printf("The top-up of %s (payment %s) is %s. Nothing was added to your balance.\n", amount, t.PaymentID, dashIfEmpty(t.Status))
 	}
+	printVATBreakdown(t)
+	if t.Status == "pending" && t.PayURL != "" {
+		fmt.Printf("Pay at: %s\n", t.PayURL)
+	}
+}
+
+// printVATBreakdown prints the VAT breakdown the platform returned with a
+// top-up: the amount, the rate and the treatment, all the platform's own
+// figures. A reply that carries none, from a platform that does not send them
+// yet, prints nothing.
+func printVATBreakdown(t topUpReply) {
+	if t.Treatment == "" {
+		return
+	}
+	fmt.Printf("VAT: %s at %s (%s).\n", formatEuros(t.VATCents), formatRateBP(t.VATRateBP), t.Treatment)
+}
+
+// formatRateBP prints a rate the platform sent in basis points as a percent:
+// 2100 is "21%" and 2550 is "25.5%". Integer arithmetic only, so no float
+// touches a rate and nothing is rounded.
+func formatRateBP(bp int64) string {
+	whole, frac := bp/100, bp%100
+	if frac == 0 {
+		return fmt.Sprintf("%d%%", whole)
+	}
+	return fmt.Sprintf("%d.%s%%", whole, strings.TrimRight(fmt.Sprintf("%02d", frac), "0"))
 }
 
 // call makes one request to the api and returns the body of a 2xx.

@@ -192,7 +192,7 @@ func newRootCmd(shownVersion string) *cobra.Command {
 		// Account (signup, login, usage, upgrade)
 		account.GetAccountCmd(),
 
-		// Wallet (the euro balance: balance, history, topup)
+		// Wallet (the euro balance: balance, history, invoices, topup)
 		wallet.GetCmd(),
 
 		// Self-update: reinstall the CLI at latest (or a pinned version)

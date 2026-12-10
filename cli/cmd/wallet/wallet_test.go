@@ -25,6 +25,11 @@ type fakeAPI struct {
 	balance     int64
 	exempt      bool
 	history     string
+	// invoices answers GET /ops/wallet/invoices; invoiceStatus and invoiceBody
+	// answer GET /ops/wallet/invoices/<number>.
+	invoices      string
+	invoiceStatus int
+	invoiceBody   string
 }
 
 type recorded struct {
@@ -47,6 +52,16 @@ func (f *fakeAPI) serve(t *testing.T) {
 	mux.HandleFunc("/ops/wallet/history", func(w http.ResponseWriter, r *http.Request) {
 		record(r)
 		_, _ = w.Write([]byte(f.history))
+	})
+	mux.HandleFunc("/ops/wallet/invoices", func(w http.ResponseWriter, r *http.Request) {
+		record(r)
+		_, _ = w.Write([]byte(f.invoices))
+	})
+	mux.HandleFunc("/ops/wallet/invoices/", func(w http.ResponseWriter, r *http.Request) {
+		record(r)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(f.invoiceStatus)
+		_, _ = w.Write([]byte(f.invoiceBody))
 	})
 	mux.HandleFunc("/ops/wallet/topup", func(w http.ResponseWriter, r *http.Request) {
 		record(r)
@@ -131,17 +146,18 @@ func TestBalance_AnExemptAccountSaysExemptNotAFigure(t *testing.T) {
 // The account is the session's. Nothing the CLI sends names one.
 func TestEveryVerbSendsNoAccount(t *testing.T) {
 	f := &fakeAPI{
-		balance: 500, history: `{"entries":[]}`,
+		balance: 500, history: `{"entries":[]}`, invoices: `{"invoices":[]}`,
 		topUpStatus: 201, topUpBody: `{"payment_id":"p1","status":"pending","pay_url":"https://pay.example/p1"}`,
+		invoiceStatus: 200, invoiceBody: `{"number":"DR000042"}`,
 	}
 	f.serve(t)
-	for _, args := range [][]string{{"balance"}, {"history"}, {"topup", "10"}} {
+	for _, args := range [][]string{{"balance"}, {"history"}, {"invoices"}, {"invoice", "DR000042"}, {"topup", "10"}} {
 		if _, err := run(t, args...); err != nil {
 			t.Fatalf("%v: %v", args, err)
 		}
 	}
-	if len(f.requests) != 3 {
-		t.Fatalf("expected 3 requests, got %d: %+v", len(f.requests), f.requests)
+	if len(f.requests) != 5 {
+		t.Fatalf("expected 5 requests, got %d: %+v", len(f.requests), f.requests)
 	}
 	for _, r := range f.requests {
 		if strings.Contains(r.Query, "account") || strings.Contains(r.Body, "account") {
@@ -198,6 +214,165 @@ func TestHistory_RefusesAPageSizeTheCLIKnowsIsWrongWithoutAsking(t *testing.T) {
 	}
 	if len(f.requests) != 0 {
 		t.Errorf("a refused page size still reached the api: %+v", f.requests)
+	}
+}
+
+// The list is newest first, in the platform's order, and a full page offers
+// the next one with the oldest invoice's date filled in.
+func TestInvoices_ListsNewestFirstAndOffersTheNextPage(t *testing.T) {
+	f := &fakeAPI{invoices: `{"account":"tester","invoices":[
+		{"number":"DR000043","date":"2026-11-03T10:00:00Z","description":"Drift balance top-up","gross_cents":2050,"net_cents":1694,"vat_rate_bp":2100,"vat_cents":356,"treatment":"domestic"},
+		{"number":"DR000042","date":"2026-11-02T10:00:00Z","description":"Drift balance top-up","gross_cents":1000,"net_cents":826,"vat_rate_bp":2100,"vat_cents":174,"treatment":"domestic"}
+	]}`}
+	f.serve(t)
+	out, err := run(t, "invoices", "--limit", "2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"DR000043", "DR000042", "Drift balance top-up", "+€20.50", "+€10.00", "drift wallet invoices --before 2026-11-02T10:00:00Z"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("invoices output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Index(out, "DR000043") > strings.Index(out, "DR000042") {
+		t.Errorf("the list is not newest first:\n%s", out)
+	}
+	if q := f.requests[0].Query; !strings.Contains(q, "limit=2") || strings.Contains(q, "before") {
+		t.Errorf("first page asked %q", q)
+	}
+
+	// A page shorter than the limit is the last one: no hint to a next page.
+	out, _ = run(t, "invoices", "--limit", "5")
+	if strings.Contains(out, "--before") {
+		t.Errorf("a short page offered a next page:\n%s", out)
+	}
+}
+
+func TestInvoices_AnEmptyListSaysSo(t *testing.T) {
+	f := &fakeAPI{invoices: `{"account":"tester","invoices":[]}`}
+	f.serve(t)
+	out, err := run(t, "invoices")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "No invoices yet.") {
+		t.Errorf("empty list printed %q", out)
+	}
+	// The next page asks for the date the hint named, and says so when it is empty.
+	out, _ = run(t, "invoices", "--before", "2026-10-01T00:00:00Z")
+	if !strings.Contains(out, "No older invoices.") {
+		t.Errorf("an empty older page printed %q", out)
+	}
+	if q := f.requests[1].Query; !strings.Contains(q, "before=2026-10-01T00%3A00%3A00Z") {
+		t.Errorf("the older page asked %q", q)
+	}
+}
+
+// A page size or a date the CLI knows is wrong never reaches the api.
+func TestInvoices_RefusesABadPageOrDateWithoutAsking(t *testing.T) {
+	f := &fakeAPI{invoices: `{"invoices":[]}`}
+	f.serve(t)
+	for _, args := range [][]string{
+		{"invoices", "--limit", "0"},
+		{"invoices", "--limit", "201"},
+		{"invoices", "--limit", "-1"},
+		{"invoices", "--before", "2"},
+		{"invoices", "--before", "not a date"},
+	} {
+		if _, err := run(t, args...); err == nil {
+			t.Errorf("%v was accepted", args)
+		}
+	}
+	if len(f.requests) != 0 {
+		t.Errorf("a refused page still reached the api: %+v", f.requests)
+	}
+}
+
+// One invoice prints every line the platform sent, and nothing computed.
+func TestInvoice_PrintsEveryLineThePlatformSent(t *testing.T) {
+	f := &fakeAPI{invoiceStatus: 200, invoiceBody: `{
+		"number":"DR000042","account":"tester",
+		"seller":{"name":"Drift B.V.","address_lines":["Dorpsstraat 1"],"postal_code":"3511 AB","city":"Utrecht","country":"NL","company_registration_number":"12345678","vat_number":"NL123456789B01"},
+		"buyer":{"name":"tester B.V.","address_lines":["Keizersgracht 2"],"postal_code":"1015 CJ","city":"Amsterdam","country":"NL","vat_id":"NL987654321B01","invoice_email":"billing@example.com"},
+		"date":"2026-11-02T10:00:00Z","description":"Drift balance top-up",
+		"gross_cents":1000,"net_cents":826,"vat_rate_bp":2100,"vat_cents":174,"treatment":"domestic"
+	}`}
+	f.serve(t)
+	out, err := run(t, "invoice", "DR000042")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"DR000042", "Drift balance top-up", "domestic",
+		"€10.00", "€8.26", "2100", "€1.74",
+		"Drift B.V.", "Dorpsstraat 1", "3511 AB", "Utrecht", "12345678", "NL123456789B01",
+		"tester B.V.", "Keizersgracht 2", "1015 CJ", "Amsterdam", "NL987654321B01", "billing@example.com",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the invoice printed lacks %q:\n%s", want, out)
+		}
+	}
+	if r := f.requests[0]; r.Method != "GET" || r.Path != "/ops/wallet/invoices/DR000042" {
+		t.Errorf("the api was called as %s %s", r.Method, r.Path)
+	}
+}
+
+// A credit note prints the invoice it corrects and its negative figures.
+func TestInvoice_ACreditNotePrintsWhatItCorrects(t *testing.T) {
+	f := &fakeAPI{invoiceStatus: 200, invoiceBody: `{
+		"number":"TESTCN000001","seller":{"name":"Drift (test seller — no payment was made)"},"buyer":{"name":"tester"},
+		"date":"2026-12-01T09:00:00Z","description":"Credit note for DR000042",
+		"gross_cents":-1000,"net_cents":-826,"vat_rate_bp":2100,"vat_cents":-174,"treatment":"domestic",
+		"refers_to":"DR000042","mock":true,"mock_notice":"This is a test invoice. No payment was made, and this document has no tax effect."
+	}`}
+	f.serve(t)
+	out, err := run(t, "invoice", "TESTCN000001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"TESTCN000001", "Credit note for DR000042", "DR000042", "-€10.00", "-€8.26", "-€1.74", "no tax effect"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the credit note printed lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+// The platform's refusal of a number it does not serve reaches the person.
+func TestInvoice_AnUnknownNumberRelaysThePlatformsWords(t *testing.T) {
+	f := &fakeAPI{invoiceStatus: 404, invoiceBody: `{"error":"no such invoice"}`}
+	f.serve(t)
+	_, err := run(t, "invoice", "DR999999")
+	if err == nil {
+		t.Fatal("an unknown invoice returned no error")
+	}
+	if !strings.Contains(err.Error(), "no such invoice") {
+		t.Errorf("the platform's reason was lost: %v", err)
+	}
+}
+
+// Both new verbs take --json and print the platform's bytes.
+func TestInvoicesAndInvoice_JSONFlagPrintsThePlatformsBytes(t *testing.T) {
+	f := &fakeAPI{
+		invoices:      `{"account":"tester","invoices":[{"number":"DR000042","gross_cents":1000}]}`,
+		invoiceStatus: 200,
+		invoiceBody:   `{"number":"DR000042","gross_cents":1000,"net_cents":826,"vat_rate_bp":2100,"vat_cents":174}`,
+	}
+	f.serve(t)
+	out, err := run(t, "invoices", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list map[string]any
+	if err := json.Unmarshal([]byte(out), &list); err != nil || list["account"] != "tester" {
+		t.Errorf("invoices --json printed %q (%v)", out, err)
+	}
+	out, err = run(t, "invoice", "DR000042", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var one map[string]any
+	if err := json.Unmarshal([]byte(out), &one); err != nil || one["vat_rate_bp"] != float64(2100) {
+		t.Errorf("invoice --json printed %q (%v)", out, err)
 	}
 }
 
@@ -277,6 +452,81 @@ func TestTopUp_ABadAmountNeverReachesTheApi(t *testing.T) {
 	}
 	if len(f.requests) != 0 {
 		t.Errorf("a bad amount reached the api: %+v", f.requests)
+	}
+}
+
+// The VAT breakdown the platform returned is printed before where to pay, so
+// the person sees what they are about to pay first. A platform that sends none
+// prints no VAT line at all.
+func TestTopUp_PrintsTheVATBreakdownBeforeWhereToPay(t *testing.T) {
+	f := &fakeAPI{topUpStatus: 201, topUpBody: `{"payment_id":"p1","status":"pending","pay_url":"https://pay.example/p1","vat_cents":219,"vat_rate_bp":2100,"treatment":"domestic"}`}
+	f.serve(t)
+	out, err := run(t, "topup", "12.50")
+	if err != nil {
+		t.Fatal(err)
+	}
+	vat := "VAT: €2.19 at 21% (domestic)."
+	if !strings.Contains(out, vat) {
+		t.Errorf("top-up output lacks %q:\n%s", vat, out)
+	}
+	if strings.Index(out, vat) > strings.Index(out, "Pay at:") {
+		t.Errorf("the VAT line did not come before where to pay:\n%s", out)
+	}
+}
+
+// A reply from a platform that does not send a VAT breakdown prints no VAT
+// line: an older platform still works.
+func TestTopUp_APlatformThatSendsNoVATPrintsNoVATLine(t *testing.T) {
+	f := &fakeAPI{topUpStatus: 201, topUpBody: `{"payment_id":"p1","status":"pending","pay_url":"https://pay.example/p1"}`}
+	f.serve(t)
+	out, err := run(t, "topup", "12.50")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "VAT") {
+		t.Errorf("a reply without a VAT breakdown printed a VAT line:\n%s", out)
+	}
+}
+
+// A breakdown that charges no VAT is still a breakdown the platform sent: the
+// treatment says so, and the line prints with the platform's zero rate.
+func TestTopUp_AReverseChargedTopUpStillPrintsItsBreakdown(t *testing.T) {
+	f := &fakeAPI{topUpStatus: 201, topUpBody: `{"payment_id":"p1","status":"paid","vat_cents":0,"vat_rate_bp":0,"treatment":"eu_reverse_charge"}`}
+	f.serve(t)
+	out, err := run(t, "topup", "10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "VAT: €0.00 at 0% (eu_reverse_charge).") {
+		t.Errorf("a reverse-charged top-up printed:\n%s", out)
+	}
+}
+
+// A rate is printed from the basis points the platform sent, with integer
+// arithmetic only: 2550 bp is 25.5%, not 25.50% and not rounded.
+func TestFormatRateBP_PrintsBasisPointsAsAnExactPercent(t *testing.T) {
+	for _, tc := range []struct {
+		bp   int64
+		want string
+	}{
+		{0, "0%"},
+		{1700, "17%"},
+		{2100, "21%"},
+		{2550, "25.5%"},
+		{2333, "23.33%"},
+	} {
+		if got := formatRateBP(tc.bp); got != tc.want {
+			t.Errorf("formatRateBP(%d) = %q, want %q", tc.bp, got, tc.want)
+		}
+	}
+}
+
+// The topup help names the VAT breakdown, so the line the command prints is
+// not a surprise in its own documentation.
+func TestTopUp_HelpMentionsTheVATBreakdown(t *testing.T) {
+	long := getTopUpCmd().Long
+	if !strings.Contains(long, "VAT breakdown") {
+		t.Errorf("the topup help does not mention the VAT breakdown:\n%s", long)
 	}
 }
 
