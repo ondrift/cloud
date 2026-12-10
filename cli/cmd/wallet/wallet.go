@@ -359,6 +359,12 @@ type topUpReply struct {
 	PaymentID string `json:"payment_id"`
 	Status    string `json:"status"`
 	PayURL    string `json:"pay_url"`
+	// VATCents, VATRateBP and Treatment are the breakdown of the amount from
+	// the platform's own VAT table. A reply from a platform that does not
+	// send them carries none, and Treatment is empty then.
+	VATCents  int64  `json:"vat_cents"`
+	VATRateBP int64  `json:"vat_rate_bp"`
+	Treatment string `json:"treatment"`
 }
 
 func getTopUpCmd() *cobra.Command {
@@ -367,7 +373,9 @@ func getTopUpCmd() *cobra.Command {
 		Use:   "topup <euros>",
 		Short: "Add euros to your balance",
 		Long: "Starts a top-up of the amount you give, in euros, and prints where to pay.\n" +
-			"The balance moves when the payment is confirmed, not when you run this.\n\n" +
+			"A reply that carries a VAT breakdown prints it before where to pay; a reply\n" +
+			"without one prints none. The balance moves when the payment is confirmed,\n" +
+			"not when you run this.\n\n" +
 			"The smallest top-up is the platform's to say; if the amount is too small the\n" +
 			"refusal tells you what it is.",
 		Args:         cobra.ExactArgs(1),
@@ -414,8 +422,9 @@ func getTopUpCmd() *cobra.Command {
 	return cmd
 }
 
-// printTopUp says what a started top-up is, by the status the platform gave.
-// Only "paid" says the money arrived.
+// printTopUp says what a started top-up is, by the status the platform gave,
+// then the VAT breakdown the platform returned, then where to pay. Only
+// "paid" says the money arrived.
 func printTopUp(cents int64, t topUpReply) {
 	amount := formatEuros(cents)
 	switch t.Status {
@@ -423,12 +432,35 @@ func printTopUp(cents int64, t topUpReply) {
 		fmt.Printf("Topped up %s (payment %s).\n", amount, t.PaymentID)
 	case "pending":
 		fmt.Printf("Started a top-up of %s (payment %s). Your balance moves when it is paid.\n", amount, t.PaymentID)
-		if t.PayURL != "" {
-			fmt.Printf("Pay at: %s\n", t.PayURL)
-		}
 	default:
 		fmt.Printf("The top-up of %s (payment %s) is %s. Nothing was added to your balance.\n", amount, t.PaymentID, dashIfEmpty(t.Status))
 	}
+	printVATBreakdown(t)
+	if t.Status == "pending" && t.PayURL != "" {
+		fmt.Printf("Pay at: %s\n", t.PayURL)
+	}
+}
+
+// printVATBreakdown prints the VAT breakdown the platform returned with a
+// top-up: the amount, the rate and the treatment, all the platform's own
+// figures. A reply that carries none, from a platform that does not send them
+// yet, prints nothing.
+func printVATBreakdown(t topUpReply) {
+	if t.Treatment == "" {
+		return
+	}
+	fmt.Printf("VAT: %s at %s (%s).\n", formatEuros(t.VATCents), formatRateBP(t.VATRateBP), t.Treatment)
+}
+
+// formatRateBP prints a rate the platform sent in basis points as a percent:
+// 2100 is "21%" and 2550 is "25.5%". Integer arithmetic only, so no float
+// touches a rate and nothing is rounded.
+func formatRateBP(bp int64) string {
+	whole, frac := bp/100, bp%100
+	if frac == 0 {
+		return fmt.Sprintf("%d%%", whole)
+	}
+	return fmt.Sprintf("%d.%s%%", whole, strings.TrimRight(fmt.Sprintf("%02d", frac), "0"))
 }
 
 // call makes one request to the api and returns the body of a 2xx.

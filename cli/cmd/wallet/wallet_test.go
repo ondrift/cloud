@@ -455,6 +455,81 @@ func TestTopUp_ABadAmountNeverReachesTheApi(t *testing.T) {
 	}
 }
 
+// The VAT breakdown the platform returned is printed before where to pay, so
+// the person sees what they are about to pay first. A platform that sends none
+// prints no VAT line at all.
+func TestTopUp_PrintsTheVATBreakdownBeforeWhereToPay(t *testing.T) {
+	f := &fakeAPI{topUpStatus: 201, topUpBody: `{"payment_id":"p1","status":"pending","pay_url":"https://pay.example/p1","vat_cents":219,"vat_rate_bp":2100,"treatment":"domestic"}`}
+	f.serve(t)
+	out, err := run(t, "topup", "12.50")
+	if err != nil {
+		t.Fatal(err)
+	}
+	vat := "VAT: €2.19 at 21% (domestic)."
+	if !strings.Contains(out, vat) {
+		t.Errorf("top-up output lacks %q:\n%s", vat, out)
+	}
+	if strings.Index(out, vat) > strings.Index(out, "Pay at:") {
+		t.Errorf("the VAT line did not come before where to pay:\n%s", out)
+	}
+}
+
+// A reply from a platform that does not send a VAT breakdown prints no VAT
+// line: an older platform still works.
+func TestTopUp_APlatformThatSendsNoVATPrintsNoVATLine(t *testing.T) {
+	f := &fakeAPI{topUpStatus: 201, topUpBody: `{"payment_id":"p1","status":"pending","pay_url":"https://pay.example/p1"}`}
+	f.serve(t)
+	out, err := run(t, "topup", "12.50")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "VAT") {
+		t.Errorf("a reply without a VAT breakdown printed a VAT line:\n%s", out)
+	}
+}
+
+// A breakdown that charges no VAT is still a breakdown the platform sent: the
+// treatment says so, and the line prints with the platform's zero rate.
+func TestTopUp_AReverseChargedTopUpStillPrintsItsBreakdown(t *testing.T) {
+	f := &fakeAPI{topUpStatus: 201, topUpBody: `{"payment_id":"p1","status":"paid","vat_cents":0,"vat_rate_bp":0,"treatment":"eu_reverse_charge"}`}
+	f.serve(t)
+	out, err := run(t, "topup", "10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "VAT: €0.00 at 0% (eu_reverse_charge).") {
+		t.Errorf("a reverse-charged top-up printed:\n%s", out)
+	}
+}
+
+// A rate is printed from the basis points the platform sent, with integer
+// arithmetic only: 2550 bp is 25.5%, not 25.50% and not rounded.
+func TestFormatRateBP_PrintsBasisPointsAsAnExactPercent(t *testing.T) {
+	for _, tc := range []struct {
+		bp   int64
+		want string
+	}{
+		{0, "0%"},
+		{1700, "17%"},
+		{2100, "21%"},
+		{2550, "25.5%"},
+		{2333, "23.33%"},
+	} {
+		if got := formatRateBP(tc.bp); got != tc.want {
+			t.Errorf("formatRateBP(%d) = %q, want %q", tc.bp, got, tc.want)
+		}
+	}
+}
+
+// The topup help names the VAT breakdown, so the line the command prints is
+// not a surprise in its own documentation.
+func TestTopUp_HelpMentionsTheVATBreakdown(t *testing.T) {
+	long := getTopUpCmd().Long
+	if !strings.Contains(long, "VAT breakdown") {
+		t.Errorf("the topup help does not mention the VAT breakdown:\n%s", long)
+	}
+}
+
 func TestJSONFlagPrintsThePlatformsBytes(t *testing.T) {
 	f := &fakeAPI{balance: 42}
 	f.serve(t)
