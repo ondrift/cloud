@@ -119,6 +119,96 @@ func TestDesiredEgress_ReadsEdgeEgress(t *testing.T) {
 	}
 }
 
+// A declared egress block that names hosts without a mode is an allowlist of
+// exactly those hosts, not an open slice that ignores them. A block with
+// neither mode nor hosts is the default, open. A block that declares mode open
+// stays open.
+func TestDesiredEgress_HostsWithoutModeIsAnAllowlist(t *testing.T) {
+	m := &Manifest{slice: Node{"edge": map[string]any{"egress": map[string]any{
+		"hosts": []any{"api.stripe.com", "smtp.sendgrid.net:587"},
+	}}}}
+	if mode, hosts, declared := desiredEgress(m); !declared || mode != "allowlist" ||
+		len(hosts) != 2 || hosts[0] != "api.stripe.com" || hosts[1] != "smtp.sendgrid.net:587" {
+		t.Errorf("hosts without mode = (%q, %v, %v), want (allowlist, [api.stripe.com smtp.sendgrid.net:587], true)",
+			mode, hosts, declared)
+	}
+
+	m = &Manifest{slice: Node{"edge": map[string]any{"egress": map[string]any{"mode": "open"}}}}
+	if mode, hosts, declared := desiredEgress(m); !declared || mode != "open" || len(hosts) != 0 {
+		t.Errorf("mode open = (%q, %v, %v), want (open, [], true)", mode, hosts, declared)
+	}
+}
+
+// The live side is unchanged by the reading of an omitted mode: a slice that
+// reports no mode is an open slice.
+func TestEgressInSync_LiveEmptyModeIsStillOpen(t *testing.T) {
+	if !egressInSync("open", nil, liveEgressView{}) {
+		t.Error("desired open against a live empty mode is not in sync; the live empty mode is open")
+	}
+	if egressInSync("allowlist", []string{"api.stripe.com"}, liveEgressView{}) {
+		t.Error("an allowlist is in sync with a live empty mode; the live empty mode is open, so it never is")
+	}
+}
+
+// openSliceStub is a slice that exists, is ready, and is open, so an apply that
+// declares an allowlist is visible as a refresh carrying `"mode":"allowlist"`.
+// It returns the refresh bodies.
+func openSliceStub(t *testing.T) *[]string {
+	t.Helper()
+	var refreshes []string
+	stubAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ops/slice":
+			_, _ = w.Write([]byte(`{"name":"demo","tier":"custom","config":{}}`))
+		case "/ops/slice/status":
+			_, _ = w.Write([]byte(`{"ready":true}`))
+		case "/ops/atomic/egress":
+			_, _ = w.Write([]byte(`{"mode":"open","declared_hosts":[]}`))
+		case "/ops/atomic/egress/refresh":
+			b, _ := io.ReadAll(r.Body)
+			refreshes = append(refreshes, string(b))
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+	// After the stub, which gives the test a HOME of its own.
+	withRealSchema(t)
+	return &refreshes
+}
+
+// Through the real command: a Driftfile whose egress block names hosts without
+// a mode is applied as an allowlist of those hosts, sent on the refresh.
+func TestApply_HostsWithoutModeSendsTheAllowlist(t *testing.T) {
+	refreshes := openSliceStub(t)
+	applyIn(t, "slice \"demo\" {}\nedge {\n  egress {\n    hosts = [\"api.stripe.com\"]\n  }\n}\n")
+
+	if err := applyAgreeingAtZero(t); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	if len(*refreshes) != 1 || !strings.Contains((*refreshes)[0], `"mode":"allowlist"`) ||
+		!strings.Contains((*refreshes)[0], "api.stripe.com") {
+		t.Errorf("apply refreshed with %q, want one refresh sending the allowlist and its host", *refreshes)
+	}
+}
+
+// `drift plan` shows the allowlist for a block that names hosts without a mode.
+func TestPlan_HostsWithoutModeShowsTheAllowlist(t *testing.T) {
+	planStubWith(t, fxevmLive, `[]`, map[string]string{
+		"/ops/atomic/egress": `{"mode":"open","declared_hosts":[]}`,
+	})
+	out, err := planIn(t, func(s string) string {
+		return strings.Replace(s, "edge {\n  site_auth {",
+			"edge {\n  egress {\n    hosts = [\"api.stripe.com\"]\n  }\n  site_auth {", 1)
+	})
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	if !strings.Contains(out, "allowlist api.stripe.com") {
+		t.Errorf("the plan does not show the allowlist for hosts without a mode:\n%s", out)
+	}
+}
+
 // allowlistedSliceStub is a slice that exists, is ready, and holds an egress
 // allowlist, so an apply that moves it back to open is visible as a refresh
 // carrying `"mode":"open"`. It returns the recorder and the refresh bodies.
