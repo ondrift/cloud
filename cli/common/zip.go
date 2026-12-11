@@ -9,13 +9,30 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
-// walkFolder visits every entry under folder, the root excluded, in lexical
-// order: rel is its path from folder, path its path on disk. It is the one walk
-// of a site's folder, so the files ZipFolder uploads and the files FolderDigest
-// describes are the same set.
-func walkFolder(folder string, visit func(rel, path string, info os.FileInfo) error) error {
+// hidden says whether a path from a site's folder names something that is not
+// part of the site: a file or a folder whose name starts with a dot (.env, .git,
+// .htpasswd, .vscode, .DS_Store), however deep, with one exception, a leading
+// .well-known, where a site publishes what the web asks every host for. A site's
+// folder is often the folder of a project, and what is in it that starts with a
+// dot is a secret or a tool's own, not a page. The slice does not serve such a
+// name either, so a file sent would only be held there to no purpose.
+func hidden(rel string) bool {
+	for i, seg := range strings.Split(filepath.ToSlash(rel), "/") {
+		if strings.HasPrefix(seg, ".") && !(i == 0 && seg == ".well-known") {
+			return true
+		}
+	}
+	return false
+}
+
+// walk visits every entry under folder, the root excluded, in lexical order:
+// rel is its path from folder, path its path on disk. An entry that is hidden is
+// not visited, and a hidden folder is not entered: left, when there is one, is
+// told its path instead, slash-separated.
+func walk(folder string, visit func(rel, path string, info os.FileInfo) error, left func(rel string)) error {
 	return filepath.Walk(folder, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -27,8 +44,37 @@ func walkFolder(folder string, visit func(rel, path string, info os.FileInfo) er
 		if rel == "." {
 			return nil
 		}
+		if hidden(rel) {
+			if left != nil {
+				left(filepath.ToSlash(rel))
+			}
+			if info.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
 		return visit(rel, path, info)
 	})
+}
+
+// walkFolder is the one walk of a site's folder, so the files ZipFolder uploads
+// and the files FolderDigest describes are the same set: every entry that is not
+// hidden.
+func walkFolder(folder string, visit func(rel, path string, info os.FileInfo) error) error {
+	return walk(folder, visit, nil)
+}
+
+// HiddenEntries names what is left out of a site's folder (see hidden): the
+// files and the folders, a folder by its own name and not by what is in it, as
+// paths from the folder in lexical order. A deploy tells the person which they
+// are, since what is not sent is not on the site.
+func HiddenEntries(folder string) ([]string, error) {
+	var out []string
+	err := walk(folder, func(string, string, os.FileInfo) error { return nil }, func(rel string) { out = append(out, rel) })
+	if err != nil {
+		return nil, fmt.Errorf("read folder %s: %w", folder, err)
+	}
+	return out, nil
 }
 
 func ZipFolder(folderPath string) (*bytes.Buffer, error) {
@@ -95,7 +141,10 @@ const folderDigestVersion = "drift-site-digest-v1"
 // uploads for dir: each file's slash-separated path and content, in path order.
 // Modification times, file modes and empty directories are not part of it, so
 // two copies of a folder digest alike and any change to a file's bytes, a path
-// or the set of files moves it. It is lowercase hexadecimal, 64 characters.
+// or the set of files moves it. A hidden entry (see hidden) is not part of it,
+// as it is not part of the upload: a folder that holds none has the digest it
+// always had, and one that holds some has a new digest and is uploaded once
+// more, without them. It is lowercase hexadecimal, 64 characters.
 //
 // The slice stores the digest unread and compares nothing: this function is
 // the one owner of the algorithm, for `drift plan` and `drift apply` alike.

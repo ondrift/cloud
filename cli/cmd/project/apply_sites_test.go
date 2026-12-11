@@ -62,6 +62,45 @@ func TestApply_ASecondApplyUploadsNoSiteThatMatches(t *testing.T) {
 	}
 }
 
+// A site's folder is often the project's: what in it starts with a dot is a secret or a tool's own,
+// and is not sent. An upload says which entries it left out, and an apply with nothing to upload
+// says nothing of them.
+func TestApply_AnUploadSaysWhichHiddenEntriesItLeftOut(t *testing.T) {
+	slice, folder, apply := siteProject(t)
+	writeFile(t, filepath.Join(folder, ".env"), "SECRET=1")
+	writeFile(t, filepath.Join(folder, ".git", "config"), "[core]")
+	writeFile(t, filepath.Join(folder, ".well-known", "security.txt"), "Contact: mailto:a@example.org")
+
+	first := apply()
+	if len(slice.sites) != 1 {
+		t.Fatalf("the apply uploaded %d sites, want the one it declares", len(slice.sites))
+	}
+	if !strings.Contains(first, "left out 2 hidden entries") || !strings.Contains(first, ".env, .git") {
+		t.Errorf("the upload does not say it left out .env and .git:\n%s", first)
+	}
+	if strings.Contains(first, "security.txt") || strings.Contains(first, "left out 3") {
+		t.Errorf("the upload names .well-known, which is part of the site:\n%s", first)
+	}
+	if second := apply(); strings.Contains(second, "left out") {
+		t.Errorf("an apply that uploaded nothing talks of what it left out:\n%s", second)
+	}
+}
+
+func TestLeftOutNote(t *testing.T) {
+	for _, c := range []struct {
+		names []string
+		want  string
+	}{
+		{[]string{".env"}, "left out 1 hidden entry (a name that starts with a dot is not part of a site, except .well-known): .env"},
+		{[]string{".env", ".git"}, "left out 2 hidden entries (a name that starts with a dot is not part of a site, except .well-known): .env, .git"},
+		{[]string{"a", "b", "c", "d", "e", "f"}, "left out 6 hidden entries (a name that starts with a dot is not part of a site, except .well-known): a, b, c, d and 2 more"},
+	} {
+		if got := leftOutNote(c.names); got != c.want {
+			t.Errorf("leftOutNote(%v) = %q, want %q", c.names, got, c.want)
+		}
+	}
+}
+
 func TestApply_AnUploadCarriesTheDigestOfTheFolder(t *testing.T) {
 	slice, folder, apply := siteProject(t)
 

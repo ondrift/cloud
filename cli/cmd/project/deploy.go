@@ -709,9 +709,31 @@ func applyCanvas(m *Manifest, out io.Writer) error {
 			return fmt.Errorf("canvas deploy failed for %s: %w", s.Dir, err)
 		}
 		fmt.Fprintf(out, "    %s %s → %s\n", common.Check(), s.Dir, s.Route)
+		if left, err := common.HiddenEntries(folder); err == nil && len(left) > 0 {
+			fmt.Fprintf(out, "      %s %s\n", common.Hint("·"), leftOutNote(left))
+		}
 	}
 	fmt.Fprintln(out)
 	return nil
+}
+
+// leftOutNote says what an upload left out of a site's folder: the entries whose
+// names start with a dot (.env, .git, .vscode), which are not part of a site and
+// are not sent. .well-known is not one of them.
+func leftOutNote(names []string) string {
+	const shown = 4
+	more := ""
+	list := names
+	if len(list) > shown {
+		more = fmt.Sprintf(" and %d more", len(list)-shown)
+		list = list[:shown]
+	}
+	what := "entries"
+	if len(names) == 1 {
+		what = "entry"
+	}
+	return fmt.Sprintf("left out %d hidden %s (a name that starts with a dot is not part of a site, except .well-known): %s%s",
+		len(names), what, strings.Join(list, ", "), more)
 }
 
 // canvasSite is one resolved `canvas.sites[]` entry — the directory as the

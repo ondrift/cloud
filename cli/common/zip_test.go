@@ -203,13 +203,14 @@ func TestFolderDigestIgnoresEmptyDirectoriesAndModes(t *testing.T) {
 	}
 }
 
-// The digest describes the files ZipFolder uploads: every file in the zip, a
-// hidden one and one in a folder named like a build directory included, moves it.
+// The digest describes the files ZipFolder uploads: every file in the zip, one
+// under .well-known and one in a folder named like a build directory included,
+// moves it. (A hidden file is not in the zip, and moves nothing: see
+// TestFolderDigestIgnoresHiddenEntries.)
 func TestFolderDigestCoversEveryFileTheZipHolds(t *testing.T) {
 	files := map[string]string{
 		"index.html":        "a",
 		".well-known/x":     "b",
-		".hidden":           "c",
 		"node_modules/m.js": "d",
 		"dist/app.js":       "e",
 	}
@@ -246,5 +247,114 @@ func TestFolderDigestCoversEveryFileTheZipHolds(t *testing.T) {
 func TestFolderDigestOfAFolderThatIsNotThereIsAnError(t *testing.T) {
 	if _, err := FolderDigest("/nonexistent/path"); err == nil {
 		t.Fatal("expected an error for a nonexistent folder")
+	}
+}
+
+// A site's folder is often a project's folder: what in it starts with a dot is a secret or a tool's
+// own, and is not part of the site. The folders .well-known, where the web looks for what it asks every
+// host for, is, and a dotfile inside it is still a dotfile.
+var hiddenLayout = map[string]string{
+	"index.html":               "<h1>hi</h1>",
+	"a.b/c.js":                 "1",
+	"assets/app.min.js":        "2",
+	".well-known/security.txt": "Contact: mailto:a@example.org",
+	".env":                     "SECRET=1",
+	".env.local":               "SECRET=2",
+	".git/config":              "[core]",
+	".vscode/sftp.json":        "{}",
+	".well-known/.env":         "SECRET=3",
+	"assets/.DS_Store":         "x",
+}
+
+func zipNames(t *testing.T, dir string) map[string]bool {
+	t.Helper()
+	buf, err := ZipFolder(dir)
+	if err != nil {
+		t.Fatalf("ZipFolder: %v", err)
+	}
+	r, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatalf("open zip: %v", err)
+	}
+	names := map[string]bool{}
+	for _, f := range r.File {
+		names[f.Name] = true
+	}
+	return names
+}
+
+func TestZipFolderLeavesHiddenEntriesOut(t *testing.T) {
+	dir := t.TempDir()
+	layFolder(t, dir, hiddenLayout)
+	got := zipNames(t, dir)
+	for _, want := range []string{"index.html", "a.b/", "a.b/c.js", "assets/", "assets/app.min.js", ".well-known/", ".well-known/security.txt"} {
+		if !got[want] {
+			t.Errorf("the zip should hold %q: %v", want, got)
+		}
+	}
+	for name := range got {
+		for _, seg := range strings.Split(strings.TrimSuffix(name, "/"), "/") {
+			if strings.HasPrefix(seg, ".") && name != ".well-known/" && name != ".well-known/security.txt" {
+				t.Errorf("the zip holds %q, which starts with a dot", name)
+			}
+		}
+	}
+}
+
+// The digest describes what is uploaded: a hidden entry is neither, so it can move nothing, and a file
+// under .well-known is both.
+func TestFolderDigestIgnoresHiddenEntries(t *testing.T) {
+	with, without := t.TempDir(), t.TempDir()
+	layFolder(t, with, hiddenLayout)
+	visible := map[string]string{}
+	for rel, body := range hiddenLayout {
+		if !hidden(rel) {
+			visible[rel] = body
+		}
+	}
+	layFolder(t, without, visible)
+	if a, b := mustFolderDigest(t, with), mustFolderDigest(t, without); a != b {
+		t.Fatalf("a folder with hidden entries digests as %s, and without them as %s", a, b)
+	}
+	layFolder(t, with, map[string]string{".env": "SECRET=changed", ".git/HEAD": "ref"})
+	if a, b := mustFolderDigest(t, with), mustFolderDigest(t, without); a != b {
+		t.Fatal("a change to a hidden file moved the digest")
+	}
+	layFolder(t, with, map[string]string{".well-known/security.txt": "Contact: mailto:b@example.org"})
+	if a, b := mustFolderDigest(t, with), mustFolderDigest(t, without); a == b {
+		t.Fatal("a change to .well-known/security.txt did not move the digest")
+	}
+}
+
+func TestHiddenEntriesNamesWhatIsLeftOut(t *testing.T) {
+	dir := t.TempDir()
+	layFolder(t, dir, hiddenLayout)
+	got, err := HiddenEntries(dir)
+	if err != nil {
+		t.Fatalf("HiddenEntries: %v", err)
+	}
+	want := []string{".env", ".env.local", ".git", ".vscode", ".well-known/.env", "assets/.DS_Store"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("left out %v, want %v (a hidden folder is named, not what is in it)", got, want)
+	}
+	clean := t.TempDir()
+	layFolder(t, clean, map[string]string{"index.html": "x", "a.b/c.env": "y"})
+	if got, err := HiddenEntries(clean); err != nil || len(got) != 0 {
+		t.Fatalf("a folder with no hidden entry left out %v, %v", got, err)
+	}
+	if _, err := HiddenEntries("/nonexistent/path"); err == nil {
+		t.Fatal("expected an error for a nonexistent folder")
+	}
+}
+
+func TestHidden(t *testing.T) {
+	for rel, want := range map[string]bool{
+		".env": true, ".env.local": true, ".git": true, ".git/config": true, "a/.env": true, "a/.hidden/b.js": true,
+		".well-known": false, ".well-known/security.txt": false, ".well-known/.env": true, "a/.well-known/x": true,
+		"index.html": false, "a.b/c.env": false, "app.min.js": false, "dir.d/index.html": false,
+	} {
+		if got := hidden(rel); got != want {
+			t.Errorf("hidden(%q) = %v, want %v", rel, got, want)
+		}
 	}
 }
