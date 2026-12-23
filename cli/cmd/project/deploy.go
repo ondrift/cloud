@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -641,12 +642,19 @@ func applyBackbone(m *Manifest, out io.Writer) error {
 		fmt.Fprintln(out, line)
 	}
 
-	for _, name := range DeclaredQueues(m) {
-		label := fmt.Sprintf("Queue: %s", name)
-		if err := queueInit(name); err != nil {
-			return fmt.Errorf("queue init %q failed: %w", name, err)
+	if queues := DeclaredQueues(m); len(queues) > 0 {
+		held, err := heldQueues()
+		if err != nil {
+			return err
 		}
-		fmt.Fprintf(out, "    %s %s\n", common.Check(), label)
+		for _, name := range queues {
+			if !slices.Contains(held, name) {
+				if err := queueInit(name); err != nil {
+					return fmt.Errorf("queue init %q failed: %w", name, err)
+				}
+			}
+			fmt.Fprintf(out, "    %s Queue: %s\n", common.Check(), name)
+		}
 	}
 
 	if len(b.Sub("secrets")) > 0 {
@@ -1053,6 +1061,28 @@ func jsonKind(v any) string {
 	return "that"
 }
 
+// heldQueues is the names of the queues the slice holds.
+func heldQueues() ([]string, error) {
+	resp, err := common.DoJSONRequest(http.MethodGet, common.APIBaseURL+"/ops/backbone/admin/queue/list", nil)
+	if err != nil {
+		return nil, common.TransportError("list queues", err)
+	}
+	defer resp.Body.Close()
+	body, err := common.CheckResponse(resp, "list queues")
+	if err != nil {
+		return nil, err
+	}
+	var held []string
+	if err := json.Unmarshal(body, &held); err != nil {
+		return nil, fmt.Errorf("list queues: %w", err)
+	}
+	return held, nil
+}
+
+// queueInit makes a queue the slice does not hold: a push makes it, and the pop
+// takes the marker out again. A pop takes the OLDEST message, so on a queue that
+// holds messages this would take a real one and leave the marker: call it only for
+// a queue heldQueues does not name.
 func queueInit(name string) error {
 	payload, _ := json.Marshal(map[string]any{"queue": name, "body": map[string]any{"_setup": true}})
 	resp, err := common.DoJSONRequest(http.MethodPost, common.APIBaseURL+"/ops/backbone/queue/push", bytes.NewBuffer(payload))
@@ -1066,10 +1096,12 @@ func queueInit(name string) error {
 
 	popURL := fmt.Sprintf("%s/ops/backbone/queue/pop?queue=%s", common.APIBaseURL, url.QueryEscape(name))
 	popResp, err := common.DoJSONRequest(http.MethodPost, popURL, nil)
-	if err == nil {
-		popResp.Body.Close() // #nosec G104 -- discarded return is intentional and audited; the call's failure does not affect downstream correctness in this context.
+	if err != nil {
+		return common.TransportError("take the marker out of the queue", err)
 	}
-	return nil
+	defer popResp.Body.Close()
+	_, err = common.CheckResponse(popResp, "take the marker out of the queue")
+	return err
 }
 
 func secretSet(name, value string) error {

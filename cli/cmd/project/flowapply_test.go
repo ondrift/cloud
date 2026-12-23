@@ -118,7 +118,7 @@ func (f *flowSlice) handler(t *testing.T) http.HandlerFunc {
 			_, _ = io.WriteString(w, `{"ok":true,"problems":[],"derived":{"trigger":"http","steps":5,"format":1}}`)
 		case r.URL.Path == "/ops/backbone/secret/list":
 			_ = json.NewEncoder(w).Encode(append([]string{}, f.secrets...))
-		case r.Method == http.MethodGet && (r.URL.Path == "/ops/backbone/sql/admin/list" || r.URL.Path == "/ops/slice/domain" || r.URL.Path == "/ops/atomic/alert" || r.URL.Path == "/ops/atomic/auth"):
+		case r.Method == http.MethodGet && (r.URL.Path == "/ops/backbone/sql/admin/list" || r.URL.Path == "/ops/backbone/admin/queue/list" || r.URL.Path == "/ops/slice/domain" || r.URL.Path == "/ops/atomic/alert" || r.URL.Path == "/ops/atomic/auth"):
 			_, _ = io.WriteString(w, `[]`)
 		case r.URL.Path == "/ops/canvas" && r.Method == http.MethodGet:
 			_, _ = io.WriteString(w, `{"deployed":false,"sites":[]}`)
