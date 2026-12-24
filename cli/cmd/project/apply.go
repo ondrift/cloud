@@ -2,17 +2,21 @@ package project
 
 // apply.go — `drift apply`: make the slice what its Driftfile says.
 //
-// Apply does exactly what `drift plan` shows, and only that. It builds the same
-// plan, prints it, asks its questions, and then:
+// Apply does exactly what `drift plan` shows, and only that. It asks the platform
+// for the same plan, prints it, asks its questions, and then:
 //
-//  1. No slice yet: creates it with the file's shape.
-//  2. The shape changed: resizes it, sending back the figure the plan quoted
-//     and, when the plan removes something, the slice's name. The platform
-//     refuses a resize whose answers no longer match, which is what makes the
-//     plan the thing that was agreed to.
-//  3. Deploys what the file declares: Backbone, then Atomic and Canvas, then
-//     edge (deploy.go).
-//  4. Sets the API keys the file names, where their fingerprint differs.
+//  1. Builds what the slice does not run as built here, and zips each site it does
+//     not serve as its folder is (platformapply.go).
+//  2. Sends them to the platform with the fingerprint of the plan agreed to. The
+//     platform refuses when the slice or the file is not what the plan was made
+//     of, which is what makes the plan the thing that was agreed to.
+//  3. Prints each step of the platform's run as it goes: the slice is created or
+//     resized, its stores, secrets, edge, functions, sites, keys and alerts are
+//     set, and the file is stored as the slice's next Driftfile version, with who
+//     applied it and when.
+//
+// Hooks run here, on this machine: pre_deploy before the file is compiled, and
+// post_deploy once the run has succeeded.
 //
 // # Three questions
 //
@@ -37,13 +41,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
-	"github.com/ondrift/cloud/cli/cmd/slice"
 	"github.com/ondrift/cloud/cli/common"
 
 	"github.com/spf13/cobra"
@@ -61,6 +62,7 @@ func GetApplyCmd() *cobra.Command {
 		removes    []string
 		dataLoss   []string
 		force      bool
+		redeploy   bool
 		approveSet bool
 	)
 	cmd := &cobra.Command{
@@ -70,9 +72,18 @@ func GetApplyCmd() *cobra.Command {
 
 Apply prints the same plan 'drift plan' prints, asks before the monthly price
 moves, before anything is removed, and before any data could be lost, then
-creates or resizes the slice and deploys what the file declares. It closes with
-the domains, SQL databases and sites the slice holds and the file does not name,
-and removes none of them.
+builds what changed and hands it to the platform, which creates or resizes the
+slice and deploys what the file declares, printing each step as it goes. A
+successful apply stores the file as the slice's next Driftfile version, with who
+applied it and when. It closes with the domains, SQL databases and sites the
+slice holds and the file does not name, and removes none of them.
+
+The platform runs the apply, so it goes on if the connection to it drops. Apply
+is sent once: when its answer does not arrive, the platform is asked whether it
+started, and nothing is sent again.
+
+Only what changed is built and deployed. --redeploy builds and deploys every
+function and worker and publishes every site again, for a deploy that got stuck.
 
 A seed is additive. A NoSQL collection the file seeds is never dropped: apply
 writes each seed document by its _id, so a document the app added stays and a
@@ -91,8 +102,9 @@ free slice, --approve-price with the quoted figure, --approve-remove and
 plan --out' carries the answers of the plan it records, and is refused if the
 Driftfile or the slice changed since.
 
-An environment's name applies the file to that environment's own slice, with
-its variables.`,
+The variables the file reads are sent to the platform, and no other part of this
+terminal's environment. An environment's name applies the file to that
+environment's own slice, with its variables.`,
 		Example: "  drift apply\n" +
 			"  drift apply staging\n" +
 			"  drift apply --approve-price 768 --approve-remove \"function GET /bench\"\n" +
@@ -127,6 +139,7 @@ its variables.`,
 				planFile:  planFile,
 				env:       env,
 				force:     force,
+				redeploy:  redeploy,
 				ask:       term.IsTerminal(int(os.Stdin.Fd())),
 				out:       os.Stdout,
 			})
@@ -139,7 +152,8 @@ its variables.`,
 	cmd.Flags().BoolVar(&useFree, "use-free-slice", false, "Agree that a new slice whose shape fits the free grant takes one of your free slices")
 	cmd.Flags().StringArrayVar(&removes, "approve-remove", nil, "Agree to remove a resource, by its address as the plan prints it (repeatable)")
 	cmd.Flags().StringArrayVar(&dataLoss, "allow-data-loss", nil, "Agree that a resource's data may be lost, by its address (repeatable)")
-	cmd.Flags().BoolVar(&force, "force", false, "Redeploy every function and worker and upload every site, even if its files are unchanged")
+	cmd.Flags().BoolVar(&redeploy, "redeploy", false, "Deploy every function and worker and publish every site again, the unchanged ones too")
+	cmd.Flags().BoolVar(&force, "force", false, "Not available: --redeploy deploys everything again")
 	return cmd
 }
 
@@ -162,21 +176,26 @@ type applyOptions struct {
 	// file carries its own.
 	env   string
 	force bool
+	// redeploy deploys and publishes everything the file declares, although the
+	// slice holds it already.
+	redeploy bool
 	// ask is whether there is someone at a terminal to put a question to.
 	ask bool
 	in  io.Reader
 	out io.Writer
 }
 
-// deployInto applies a compiled manifest into a slice that exists and holds
-// its shape. A variable so a test can watch what apply hands the pipeline
-// without building and shipping the fixture's code.
-var deployInto = deployManifest
-
 // runApply is `drift apply`.
 func runApply(o applyOptions) error {
 	if o.in == nil {
 		o.in = os.Stdin
+	}
+	if o.force {
+		return errors.New("nothing was applied: --force is not available. " +
+			"To deploy every function and publish every site again, run `drift apply --redeploy`")
+	}
+	if o.redeploy && o.planFile != "" {
+		return errors.New("nothing was applied: a plan file is applied exactly as it was planned, so --redeploy does not go with one")
 	}
 	path, err := requireDriftfile()
 	if err != nil {
@@ -188,16 +207,18 @@ func runApply(o applyOptions) error {
 	}
 	dir := filepath.Dir(path)
 
+	var rec *planRecord
 	recordedPrice := false
 	if o.planFile != "" {
-		rec, err := readPlanRecord(o.planFile)
+		r, err := readPlanRecord(o.planFile)
 		if err != nil {
 			return err
 		}
-		o.env = rec.Environment
+		rec = &r
+		o.env = r.Environment
 		// What the plan was made as: a free slice, or a priced one.
-		recordedPrice = rec.Price >= 0
-		if rec.UseFree {
+		recordedPrice = r.Price >= 0
+		if r.UseFree {
 			o.answers.useFree = true
 		}
 	}
@@ -232,66 +253,42 @@ func runApply(o applyOptions) error {
 	}
 
 	// Everything that can refuse the file without the network, before the
-	// plan reads the slice: route collisions, two sites on one slug, and an
-	// edge key this CLI cannot apply. A refusal here is reached before
-	// anything is created, resized or deployed.
+	// platform is asked anything: route collisions, two sites on one slug, and an
+	// edge key that cannot be applied.
 	if _, _, err := preflightManifest(c.Manifest); err != nil {
 		return err
 	}
 
-	if err := os.Setenv(common.SliceEnv, name); err != nil {
+	in, err := preparePlan(path, data, c, o.env)
+	if err != nil {
 		return err
 	}
-
 	// A person who agrees to a price for a shape that would fit the free grant has
 	// chosen to pay: a plan file recorded with a price, or --approve-price on the
 	// command line, without --use-free-slice. Anyone else is asked, or told which
 	// flag answers the question.
-	declined := (o.answers.price >= 0 || recordedPrice) && !o.answers.useFree
+	in.req.DeclinedFree = (o.answers.price >= 0 || recordedPrice) && !o.answers.useFree
+	in.req.Redeploy = o.redeploy
 
-	var (
-		p *planState
-		d *planDiff
-	)
+	var a *platformPlan
 	for {
-		p, err = gatherPlan(c, declined)
+		a, err = in.ask()
 		if err != nil {
 			return err
 		}
-		d = p.renderBody(o.out)
+		printPlan(o.out, in, a)
 
-		if o.planFile != "" {
-			if err := checkPlanFile(o.planFile, data, p, d, &o.answers); err != nil {
+		if rec != nil {
+			if err := checkPlanFile(*rec, data, a, &o.answers); err != nil {
 				return err
 			}
 		}
-
-		if p.buildErr != nil {
-			return fmt.Errorf("the build cannot read this project, so nothing was applied: %w", p.buildErr)
-		}
-		// A flow the platform says it cannot deploy stops the apply here, before the
-		// slice is created or resized and before anything is sent.
-		if err := p.flowRefusal(); err != nil {
+		if err := in.refusal(a); err != nil {
 			return err
 		}
-		if d.billingChanged {
-			why := "its shape no longer fits the free slice"
-			if c.FreeMisfit != nil {
-				why += " (" + c.FreeMisfit.Error() + ")"
-			}
-			return fmt.Errorf("slice %q is a free slice and %s, which would make it a priced one. `drift apply` does not "+
-				"move a slice off the free tier yet; nothing was applied. `drift slice resize` makes that move",
-				name, why)
-		}
-		if p.priceAsked() && p.priceNewErr != nil {
-			return fmt.Errorf("the platform could not quote the new shape, so its price cannot be agreed to: %w", p.priceNewErr)
-		}
-		if err := writeOnlyValuesSet(c); err != nil {
-			return err
-		}
-		err = o.settle(p, d)
-		if errors.Is(err, errPricedInstead) && !declined {
-			declined = true
+		err = o.settle(a)
+		if errors.Is(err, errPricedInstead) && !in.req.DeclinedFree {
+			in.req.DeclinedFree = true
 			fmt.Fprintf(o.out, "\n  Then it is a priced slice. The plan for that:\n")
 			continue
 		}
@@ -301,59 +298,51 @@ func runApply(o applyOptions) error {
 		break
 	}
 
-	// 1 and 2: the shape.
-	switch {
-	case p.live == nil:
-		fmt.Fprintf(o.out, "  Creating slice %s...\n", common.Highlight(name))
-		if err := slice.CreateWithShape(name, c.Shape, c.Free); err != nil {
+	parts, err := in.buildParts(a, o.out)
+	if err != nil {
+		return err
+	}
+	in.req.Fingerprint = a.Fingerprint
+	// The fingerprint covers the code that is sent, so the plan is asked for once
+	// more with it, and has to say what was agreed to.
+	if len(in.req.Code) > 0 {
+		in.req.Fingerprint = ""
+		built, err := in.ask()
+		if err != nil {
 			return err
 		}
-		if c.Free {
-			// The free preset ships placeholder names; the file's own replace
-			// them. Nothing is deployed in a placeholder, and the person asked
-			// for this slice a moment ago, so the removal is the create's own.
-			if err := resizeToFile(name, c, -1, name); err != nil {
-				return err
+		if !samePlan(*a, *built) {
+			return fmt.Errorf("slice %q or what it was planned from changed while the code was built; "+
+				"run `drift plan` again. Nothing was applied", name)
+		}
+		in.req.Fingerprint = built.Fingerprint
+	}
+
+	domains := declaredDomains(c.Manifest)
+	var hadDomains map[string]bool
+	if len(domains) > 0 {
+		if live, err := fetchLiveDomains(); err == nil {
+			hadDomains = map[string]bool{}
+			for _, d := range live {
+				hadDomains[strings.ToLower(d.Host)] = true
 			}
 		}
-	case d.shapeChanged:
-		ack := -1
-		if p.priceAsked() {
-			ack = p.priceNew
-		}
-		confirm := ""
-		if len(d.removes) > 0 {
-			confirm = name
-		}
-		fmt.Fprintf(o.out, "  Resizing slice %s...\n", common.Highlight(name))
-		if err := resizeToFile(name, c, ack, confirm); err != nil {
-			return err
-		}
 	}
 
-	// 3: what runs on it.
-	if err := resolveSecretEnvRefs(c.Manifest); err != nil {
+	run, err := in.send(parts, o.out)
+	if err != nil {
 		return err
 	}
-	forceRedeploy = o.force
-	if err := deployInto(c.Manifest, o.out); err != nil {
+	fmt.Fprintf(o.out, "\n  Applying %s...\n", common.Highlight(name))
+	if err := follow(name, run, o.out); err != nil {
 		return err
 	}
-
-	// 4: the keys, last, and only where they differ.
-	if err := applyAPIKeys(c, p, o.out); err != nil {
-		return err
-	}
-
-	// 5: the alerts, after the functions they watch exist.
-	if err := applyAlerts(c, p, o.out); err != nil {
-		return err
-	}
+	reportAddedDomains(domains, hadDomains, o.out)
 
 	// What the slice holds and the file does not name is the plan's list, read
 	// before anything was sent. It is still the slice's: apply adds what the file
 	// declares and removes none of this.
-	reportUnnamedResources(d.unnamed, o.out)
+	reportUnnamedResources(a.held(), o.out)
 
 	if err := runHooks("post_deploy", post, dir); err != nil {
 		fmt.Fprintf(o.out, "\n  %s the slice is applied and live, but a post_deploy hook failed\n", common.Cross())
@@ -366,59 +355,113 @@ func runApply(o applyOptions) error {
 	return nil
 }
 
-// resizeToFile resizes a slice to the file's shape with the plan's answers.
-// A refusal here means the slice moved after the plan: the answers were for
-// the plan, so they are not stretched to cover something else.
-func resizeToFile(name string, c *Compiled, ack int, confirm string) error {
-	err := slice.ResizeTo(name, c.Shape, ack, confirm)
-	var refused *slice.ResizeRefused
-	if errors.As(err, &refused) {
-		return fmt.Errorf("%w.\n  The slice changed after the plan was made, or the platform asks something the plan "+
-			"did not show. Nothing was resized; run `drift plan` again", refused)
+// refusal is why applying this plan is refused, or nil. It is reached before any
+// question is asked and before anything is built or sent.
+func (in *planInputs) refusal(a *platformPlan) error {
+	if in.buildErr != nil {
+		return fmt.Errorf("the build cannot read this project, so nothing was applied: %w", in.buildErr)
 	}
-	return err
+	var flows, others []string
+	flowNotes := map[string]bool{}
+	for _, l := range a.Lines {
+		switch {
+		case l.Mark == "!" && strings.HasPrefix(l.Detail, "the platform refuses this flow"):
+			section := []string{l.Address + ":"}
+			for _, n := range a.Notes {
+				if problem, ok := strings.CutPrefix(n, l.Address+": "); ok {
+					flowNotes[n] = true
+					section = append(section, "  "+problem)
+				}
+			}
+			flows = append(flows, strings.Join(section, "\n"))
+		case l.Mark == "!":
+			others = append(others, l.Address+": "+l.Detail)
+		case l.Address == "tier":
+			why := "its shape no longer fits the free slice"
+			if in.c.FreeMisfit != nil {
+				why += " (" + in.c.FreeMisfit.Error() + ")"
+			}
+			return fmt.Errorf("slice %q is a free slice and %s, which would make it a priced one. `drift apply` does not "+
+				"move a slice off the free tier yet; nothing was applied. `drift slice resize` makes that move",
+				in.req.Slice, why)
+		}
+	}
+	if len(flows) > 0 {
+		return common.Failf(common.CodeFlowInvalid,
+			"nothing was applied: the platform refuses %s.\n%s\n\nChange the flow, then run `drift plan` again.",
+			plural(len(flows), "a flow", "flows"), strings.Join(flows, "\n"))
+	}
+	if a.Refusal != "" {
+		others = append(others, a.Refusal)
+	}
+	for _, n := range a.Notes {
+		if !flowNotes[n] {
+			others = append(others, n)
+		}
+	}
+	if len(others) > 0 {
+		said := "nothing was applied:\n    " + strings.Join(others, "\n    ")
+		if strings.Contains(said, "$") {
+			said += "\n  A variable is set in the terminal, with --var, or in a .env file beside the Driftfile"
+		}
+		return errors.New(said)
+	}
+	if a.asks(askPrice) && strings.HasPrefix(a.Price, "unknown") {
+		return fmt.Errorf("the platform could not quote the new shape, so its price cannot be agreed to: %s", a.Price)
+	}
+	return nil
 }
 
 // settle asks, or checks the answers to, every question the plan raises, and
 // returns an error naming each one left unanswered. Nothing has been sent when
 // it returns.
-func (o *applyOptions) settle(p *planState, d *planDiff) error {
+func (o *applyOptions) settle(a *platformPlan) error {
 	var missing []string
 
-	// A new slice that fits the free grant is one of the account's free slices
-	// when the person says so. With none open it is refused, naming the ones held:
+	// A new slice the platform neither offers as a free one nor prices is one that
+	// fits the free grant with none open. It is refused, naming the ones held:
 	// emptying a slice is a decision made on purpose, never a side effect of
 	// applying a file.
-	if p.choosesFree() {
-		switch {
-		case p.freeFull():
-			return fmt.Errorf("nothing was applied: %s", p.free.fullRefusal())
-		case o.answers.useFree:
-		case o.ask:
-			question := "Make this one of your free slices?"
-			if p.freeErr == nil {
-				question = p.free.freeQuestion()
-			}
-			if !o.confirm(question) {
-				return errPricedInstead
-			}
-		default:
-			missing = append(missing, "--use-free-slice")
+	if VerdictState(a.Verdict) == VerdictCreate && !a.asks(askFreeSlice) && !a.asks(askPrice) && a.NewCents == 0 {
+		why := a.Free
+		if free, err := fetchFreeSlots(); err == nil && free.Full() {
+			why = free.fullRefusal()
 		}
+		return fmt.Errorf("nothing was applied: %s", why)
 	}
 
-	if p.priceAsked() {
-		switch {
-		case o.answers.price == p.priceNew:
-		case o.answers.price >= 0:
-			return fmt.Errorf("the platform quotes %s a month for this shape, not the %s agreed to with --approve-price; "+
-				"nothing was applied", euro(p.priceNew), euro(o.answers.price))
-		case o.ask && o.confirm(fmt.Sprintf("Agree to %s a month?", euro(p.priceNew))):
+	for _, q := range a.Questions {
+		switch q.Kind {
+		case askFreeSlice:
+			switch {
+			case o.answers.useFree:
+			case o.ask:
+				question := "Make this one of your free slices?"
+				if free, err := fetchFreeSlots(); err == nil {
+					question = free.freeQuestion()
+				}
+				if !o.confirm(question) {
+					return errPricedInstead
+				}
+			default:
+				missing = append(missing, "--use-free-slice")
+			}
+		case askPrice:
+			switch {
+			case o.answers.price == q.Cents:
+			case o.answers.price >= 0:
+				return fmt.Errorf("the platform quotes %s a month for this shape, not the %s agreed to with --approve-price; "+
+					"nothing was applied", euro(q.Cents), euro(o.answers.price))
+			case o.ask && o.confirm(fmt.Sprintf("Agree to %s a month?", euro(q.Cents))):
+			default:
+				missing = append(missing, fmt.Sprintf("--approve-price %d", q.Cents))
+			}
+		case askRemove, askDataLoss:
 		default:
-			missing = append(missing, fmt.Sprintf("--approve-price %d", p.priceNew))
+			return fmt.Errorf("nothing was applied: the plan asks something this drift does not know (%q). Update drift", q.Kind)
 		}
 	}
-	for _, r := range uniq(d.removes) {
+	for _, r := range uniq(a.Removes) {
 		addr := guardAddress(r)
 		switch {
 		case o.answers.removes[addr]:
@@ -427,7 +470,7 @@ func (o *applyOptions) settle(p *planState, d *planDiff) error {
 			missing = append(missing, fmt.Sprintf("--approve-remove %q", addr))
 		}
 	}
-	for _, l := range uniq(d.dataLoss) {
+	for _, l := range uniq(a.DataLoss) {
 		addr := guardAddress(l)
 		switch {
 		case o.answers.dataLoss[addr]:
@@ -491,78 +534,47 @@ func uniq(in []string) []string {
 
 func euro(cents int) string { return fmt.Sprintf("€%d.%02d", cents/100, cents%100) }
 
-// writeOnlyValuesSet refuses an apply that would send a write-only value its
-// environment does not hold, before anything is sent.
-func writeOnlyValuesSet(c *Compiled) error {
-	var missing []string
-	for _, w := range c.WriteOnly {
-		switch {
-		case !envSet(w.Env):
-			missing = append(missing, fmt.Sprintf("%s reads $%s, which is not set", w.Address, w.Env))
-		case w.Kind == "alert_webhook" && !webhookIsURL(os.Getenv(w.Env)):
-			missing = append(missing, fmt.Sprintf("%s reads $%s, which is not an http(s) URL", w.Address, w.Env))
-		}
+// reportAddedDomains says, for each declared domain the apply added, the DNS
+// record that proves it and the command that checks it. had is the hosts the
+// slice held before, or nil when they could not be read.
+func reportAddedDomains(declared []declaredDomain, had map[string]bool, out io.Writer) {
+	if had == nil {
+		return
 	}
-	if len(missing) > 0 {
-		sort.Strings(missing)
-		return fmt.Errorf("nothing was applied: %s. Set each in the terminal, with --var, or in a .env file beside the Driftfile",
-			strings.Join(missing, "; "))
+	live, err := fetchLiveDomains()
+	if err != nil {
+		fmt.Fprintf(out, "  %s couldn't read the domains, so their DNS records are in `drift slice domain list`: %v\n", common.Hint("·"), err)
+		return
 	}
-	return nil
-}
-
-// applyAPIKeys sets each key the file names where the slice holds none, or one
-// whose fingerprint is not this key's. An unchanged key is not rotated.
-func applyAPIKeys(c *Compiled, p *planState, out io.Writer) error {
-	wrote := false
-	for _, w := range c.WriteOnly {
-		if w.Kind != "api_key" {
+	held := map[string]liveDomain{}
+	for _, d := range live {
+		held[strings.ToLower(d.Host)] = d
+	}
+	for _, d := range declared {
+		added, ok := held[d.Host]
+		if !ok || had[d.Host] {
 			continue
 		}
-		key := bookingKeyOf(c, w.Address)
-		method, route, _ := strings.Cut(key, ":")
-		value := os.Getenv(w.Env)
-		current := false
-		for _, k := range p.keys[key] {
-			if strings.EqualFold(k.Method, method) && k.Fingerprint == keyFingerprint(value) {
-				current = true
-			}
+		fmt.Fprintf(out, "  %s domain added: %s (verify with `drift slice domain verify %s` once DNS is live)\n",
+			common.Check(), d.Host, d.Host)
+		if added.TXTToken != "" {
+			fmt.Fprintf(out, "      _drift-challenge.%s.  TXT  \"drift-verify=%s\"\n", d.Host, added.TXTToken)
 		}
-		if current && p.keysErr == nil {
-			continue
-		}
-		body, err := json.Marshal(map[string]string{"function": route, "method": strings.ToUpper(method), "key": value})
-		if err != nil {
-			return err
-		}
-		resp, err := common.DoJSONRequest(http.MethodPost, common.APIBaseURL+"/ops/atomic/auth", strings.NewReader(string(body)))
-		if err != nil {
-			return common.TransportError("set the API key of "+w.Address, err)
-		}
-		_, cerr := common.CheckResponse(resp, "set the API key of "+w.Address)
-		resp.Body.Close() // #nosec G104 -- the body has been read in full
-		if cerr != nil {
-			return cerr
-		}
-		if !wrote {
-			fmt.Fprintf(out, "  %s\n", common.AtomicHeader())
-			wrote = true
-		}
-		fmt.Fprintf(out, "    %s %s key set from $%s\n", common.Check(), w.Address, w.Env)
 	}
-	return nil
 }
 
 // ─── plan files ─────────────────────────────────────────────────────────────
 
 // planRecord is what `drift plan --out` writes: what the plan was made from,
-// and the answers it carries. No value of any write-only key is in it.
+// and the answers it carries. No value of any variable is in it.
 type planRecord struct {
 	Version     int    `json:"version"`
 	Slice       string `json:"slice"`
 	Environment string `json:"environment,omitempty"`
 	Driftfile   string `json:"driftfile_sha256"`
-	Live        string `json:"live_sha256"`
+	// Fingerprint is the platform's name for the plan: the file, the files it
+	// names and what the slice was when the plan was made.
+	Fingerprint string `json:"fingerprint"`
 	Price       int    `json:"price_monthly_cents"`
 	// UseFree is a plan for a new slice that takes one of the account's free
 	// slices: the answer to the question it asks.
@@ -571,19 +583,7 @@ type planRecord struct {
 	DataLoss []string `json:"data_loss"`
 }
 
-const planRecordVersion = 1
-
-// liveHash is the live slice's shape as one hash, so a plan file can tell
-// whether the slice moved since it was written. "none" for a slice that does
-// not exist.
-func liveHash(p *planState) string {
-	if p.live == nil {
-		return "none"
-	}
-	raw, _ := json.Marshal(p.live.Config)
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:])
-}
+const planRecordVersion = 2
 
 func fileHash(data []byte) string {
 	sum := sha256.Sum256(data)
@@ -591,65 +591,62 @@ func fileHash(data []byte) string {
 }
 
 // recordPlan builds the record of a plan.
-func recordPlan(data []byte, p *planState, d *planDiff) planRecord {
+func recordPlan(in *planInputs, a *platformPlan) planRecord {
 	r := planRecord{
-		Version: planRecordVersion, Slice: p.c.Manifest.Name(), Environment: p.c.Environment,
-		Driftfile: fileHash(data), Live: liveHash(p), Price: -1,
+		Version: planRecordVersion, Slice: in.req.Slice, Environment: in.req.Environment,
+		Driftfile: fileHash(in.data), Fingerprint: a.Fingerprint, Price: -1,
 		Removes: []string{}, DataLoss: []string{},
 	}
-	if p.priceAsked() {
-		r.Price = p.priceNew
+	for _, q := range a.Questions {
+		switch q.Kind {
+		case askPrice:
+			r.Price = q.Cents
+		case askFreeSlice:
+			r.UseFree = true
+		}
 	}
-	r.UseFree = p.choosesFree() && !p.freeFull()
-	for _, x := range uniq(d.removes) {
+	for _, x := range uniq(a.Removes) {
 		r.Removes = append(r.Removes, guardAddress(x))
 	}
-	for _, x := range uniq(d.dataLoss) {
+	for _, x := range uniq(a.DataLoss) {
 		r.DataLoss = append(r.DataLoss, guardAddress(x))
 	}
 	return r
 }
 
 // writePlanFile writes the plan's record for `drift apply <file>`.
-func writePlanFile(path string, data []byte, p *planState, d *planDiff) error {
-	raw, err := json.MarshalIndent(recordPlan(data, p, d), "", "  ")
+func writePlanFile(path string, in *planInputs, a *platformPlan) error {
+	raw, err := json.MarshalIndent(recordPlan(in, a), "", "  ")
 	if err != nil {
 		return err
 	}
 	return os.WriteFile(path, append(raw, '\n'), 0o600)
 }
 
-// checkPlanFile holds an apply to the plan a file recorded: the same Driftfile,
-// the same live slice, and so the same questions, whose recorded answers it
-// then gives. Anything that moved is a refusal, before anything is sent.
-func checkPlanFile(path string, data []byte, p *planState, d *planDiff, a *applyAnswers) error {
-	rec, err := readPlanRecord(path)
-	if err != nil {
-		return err
-	}
-	now := recordPlan(data, p, d)
+// checkPlanFile holds an apply to the plan a file recorded: the same Driftfile
+// and the same fingerprint, and then gives the answers it recorded. Anything that
+// moved is a refusal, before anything is sent.
+func checkPlanFile(rec planRecord, data []byte, a *platformPlan, answers *applyAnswers) error {
 	switch {
-	case rec.Slice != now.Slice:
-		return fmt.Errorf("the plan file is for slice %q, and this Driftfile names %q; nothing was applied", rec.Slice, now.Slice)
-	case rec.Driftfile != now.Driftfile:
+	case rec.Slice != a.Slice:
+		return fmt.Errorf("the plan file is for slice %q, and this Driftfile names %q; nothing was applied", rec.Slice, a.Slice)
+	case rec.Driftfile != fileHash(data):
 		return fmt.Errorf("the Driftfile changed after the plan was made; run `drift plan --out` again. Nothing was applied")
-	case rec.Live != now.Live:
-		return fmt.Errorf("slice %q changed after the plan was made; run `drift plan --out` again. Nothing was applied", now.Slice)
-	case rec.Price != now.Price || rec.UseFree != now.UseFree || strings.Join(rec.Removes, "\n") != strings.Join(now.Removes, "\n") ||
-		strings.Join(rec.DataLoss, "\n") != strings.Join(now.DataLoss, "\n"):
-		return fmt.Errorf("this plan no longer asks what the recorded one did; run `drift plan --out` again. Nothing was applied")
+	case rec.Fingerprint != a.Fingerprint:
+		return fmt.Errorf("slice %q, or a file the Driftfile names, changed after the plan was made; "+
+			"run `drift plan --out` again. Nothing was applied", a.Slice)
 	}
 	if rec.Price >= 0 {
-		a.price = rec.Price
+		answers.price = rec.Price
 	}
 	if rec.UseFree {
-		a.useFree = true
+		answers.useFree = true
 	}
 	for _, r := range rec.Removes {
-		a.removes[r] = true
+		answers.removes[r] = true
 	}
 	for _, l := range rec.DataLoss {
-		a.dataLoss[l] = true
+		answers.dataLoss[l] = true
 	}
 	return nil
 }
@@ -661,8 +658,11 @@ func readPlanRecord(path string) (planRecord, error) {
 		return planRecord{}, fmt.Errorf("read the plan file: %w", err)
 	}
 	var rec planRecord
-	if err := json.Unmarshal(raw, &rec); err != nil || rec.Version != planRecordVersion {
+	if err := json.Unmarshal(raw, &rec); err != nil || rec.Version < 1 || rec.Version > planRecordVersion {
 		return planRecord{}, fmt.Errorf("%s is not a plan file this CLI wrote (drift plan --out)", path)
+	}
+	if rec.Version != planRecordVersion {
+		return planRecord{}, fmt.Errorf("%s was written by an earlier drift; run `drift plan --out` again. Nothing was applied", path)
 	}
 	return rec, nil
 }

@@ -20,6 +20,8 @@ type applyPlatform struct {
 	bodies  map[string][]map[string]any
 	refuse  string // a resize answer to give instead of 200
 	created bool
+	// platform answers the plan and apply routes.
+	platform *fakePlatform
 }
 
 func (a *applyPlatform) handler(t *testing.T) http.HandlerFunc {
@@ -109,7 +111,7 @@ func (a *applyPlatform) count(key string) int {
 func applyFixture(t *testing.T, live string, edit func(string) string) (*applyPlatform, *int) {
 	t.Helper()
 	p := &applyPlatform{live: live, bodies: map[string][]map[string]any{}}
-	stubAPI(t, p.handler(t))
+	p.platform = stubAPI(t, p.handler(t)).platform
 	withRealSchema(t)
 
 	dir := t.TempDir()
@@ -207,15 +209,9 @@ func TestApply_APriceChangeStopsUntilTheQuotedFigureIsAgreed(t *testing.T) {
 	if _, err := runApplyTest(t, a, ""); err != nil {
 		t.Fatalf("apply with the quoted figure: %v", err)
 	}
-	bodies := p.bodies["POST /ops/slice/resize"]
-	if len(bodies) != 1 {
-		t.Fatalf("resized %d times, want 1", len(bodies))
-	}
-	if got := bodies[0]["acknowledge_monthly_cents"]; got != float64(768) {
-		t.Errorf("the resize sent acknowledge_monthly_cents %v, want the quoted 768", got)
-	}
-	if _, asked := bodies[0]["confirm_slice_name"]; asked {
-		t.Errorf("a resize that removes nothing sent the removal confirmation")
+	sent := p.platform.sent()
+	if len(sent) != 1 || sent[0].Fingerprint == "" || *deployed != 1 {
+		t.Fatalf("with the figure agreed: %d applies sent, %d carried out, want 1 of each under the plan's fingerprint", len(sent), *deployed)
 	}
 }
 
@@ -261,35 +257,32 @@ func TestApply_ASliceThatDoesNotExistIsCreatedWithTheFilesShape(t *testing.T) {
 	if _, err := runApplyTest(t, a, ""); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
-	bodies := p.bodies["POST /ops/slice"]
-	if len(bodies) != 1 {
-		t.Fatalf("created %d times, want 1 (writes: %v)", len(bodies), p.writes)
+	sent := p.platform.sent()
+	if len(sent) != 1 {
+		t.Fatalf("applied %d times, want 1", len(sent))
 	}
-	cfg, _ := bodies[0]["config"].(map[string]any)
-	atomic, _ := cfg["atomic"].(map[string]any)
-	fns, _ := atomic["functions"].([]any)
-	if bodies[0]["tier"] != "custom" || len(fns) != 4 {
-		t.Errorf("the slice was not created with the file's shape: tier %v, %d slots", bodies[0]["tier"], len(fns))
+	if len(sent[0].Slots) != 4 || len(sent[0].Code) != 4 {
+		t.Errorf("a new slice is sent the digest and the code of each of its four slots: %d digests, %d codes", len(sent[0].Slots), len(sent[0].Code))
 	}
-	if *deployed != 1 {
-		t.Errorf("the deploy ran %d times after the create, want 1", *deployed)
+	if *deployed != 1 || len(p.writes) != 0 {
+		t.Errorf("the run ran %d times, and the CLI wrote %v itself", *deployed, p.writes)
 	}
 }
 
-func TestApply_AResizeTheSliceRefusesIsReportedAndNothingIsDeployed(t *testing.T) {
+func TestApply_ASliceThatMovedIsRefusedAndReported(t *testing.T) {
 	double := func(s string) string {
 		return strings.Replace(s, "concurrent = true\n      memory     = \"64MiB\"", "concurrent = true\n      memory     = \"128MiB\"", 1)
 	}
 	p, deployed := applyFixture(t, matchingLive(t), double)
-	p.refuse = `{"error":"price changed","price_change":{"current_monthly_cents":576,"new_monthly_cents":800}}`
+	p.platform.refuse = `{"error":"the slice or the file is not what it was when the plan was made, and nothing was changed"}`
 	a := noAnswers()
 	a.price = 768
 	_, err := runApplyTest(t, a, "")
-	if err == nil || !strings.Contains(err.Error(), "run `drift plan` again") {
-		t.Fatalf("a refused resize was not reported as the slice having moved: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "Run `drift plan` again") || !strings.Contains(err.Error(), "not what it was") {
+		t.Fatalf("a refused apply was not reported as the slice having moved: %v", err)
 	}
-	if *deployed != 0 {
-		t.Fatalf("the deploy ran after the resize was refused")
+	if *deployed != 0 || len(p.platform.sent()) != 1 {
+		t.Fatalf("the refused apply ran %d times after %d sends", *deployed, len(p.platform.sent()))
 	}
 }
 
@@ -305,8 +298,8 @@ func TestApply_APlanFileAppliesWhatItRecordsAndRefusesWhenTheFileMoved(t *testin
 	if _, err := runApplyTest(t, noAnswers(), planFile); err != nil {
 		t.Fatalf("apply plan.json: %v", err)
 	}
-	if got := p.bodies["POST /ops/slice/resize"]; len(got) != 1 || got[0]["acknowledge_monthly_cents"] != float64(768) {
-		t.Fatalf("the plan file's answer did not reach the resize: %v", got)
+	if len(p.platform.sent()) != 1 {
+		t.Fatalf("the plan file's answers did not let the apply through: %d sent", len(p.platform.sent()))
 	}
 	if *deployed != 1 {
 		t.Fatalf("deployed %d times", *deployed)
@@ -317,7 +310,7 @@ func TestApply_APlanFileAppliesWhatItRecordsAndRefusesWhenTheFileMoved(t *testin
 	if err := os.WriteFile("Driftfile", append(raw, []byte("\n# an edit\n")...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	before := len(p.writes)
+	before := len(p.platform.sent())
 	_, err := runApplyTest(t, noAnswers(), planFile)
 	if err == nil || !strings.Contains(err.Error(), "the Driftfile changed after the plan was made") {
 		t.Fatalf("a plan file for an older Driftfile was applied: %v", err)
@@ -325,8 +318,8 @@ func TestApply_APlanFileAppliesWhatItRecordsAndRefusesWhenTheFileMoved(t *testin
 	if !strings.Contains(err.Error(), "run `drift plan --out` again") {
 		t.Errorf("the refusal does not name the flag drift plan accepts: %v", err)
 	}
-	if len(p.writes) != before {
-		t.Fatalf("something was sent for a stale plan file: %v", p.writes[before:])
+	if n := len(p.platform.sent()); n != before || len(p.writes) != 0 {
+		t.Fatalf("something was sent for a stale plan file: %d applies, writes %v", n-before, p.writes)
 	}
 }
 

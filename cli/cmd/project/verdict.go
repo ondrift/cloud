@@ -123,11 +123,11 @@ func PlanVerdict(o PlanOptions, out io.Writer) (Verdict, error) {
 		}
 	}()
 
-	p, _, err := readPlan(o, out, out)
+	_, a, err := readPlan(o, out, out)
 	if err != nil {
 		return Verdict{}, err
 	}
-	return p.verdict(p.diff()), nil
+	return a.verdict(), nil
 }
 
 // verdict is the conclusion of the plan whose diff is d.

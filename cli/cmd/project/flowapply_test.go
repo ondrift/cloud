@@ -339,8 +339,8 @@ func TestApply_AnUnchangedQueueFlowIsLeftAlone(t *testing.T) {
 	}
 }
 
-// --force sends every flow whether or not it changed.
-func TestApply_ForceShipsAnUnchangedFlowAgain(t *testing.T) {
+// A redeploy sends every flow whether or not it changed.
+func TestApply_RedeployShipsAnUnchangedFlowAgain(t *testing.T) {
 	slice := flowsProject(t, flowsDriftfile, nil)
 	if _, err := applyFlows(t); err != nil {
 		t.Fatal(err)
@@ -349,13 +349,13 @@ func TestApply_ForceShipsAnUnchangedFlowAgain(t *testing.T) {
 	a.price = 0
 	var err error
 	captureStdout(t, func() {
-		err = runApply(applyOptions{noEnvFile: true, answers: a, force: true, out: os.Stdout, in: strings.NewReader("")})
+		err = runLocalApply(applyOptions{noEnvFile: true, answers: a, redeploy: true, out: os.Stdout, in: strings.NewReader("")})
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := slice.deployCount(); got != 4 {
-		t.Errorf("--force sent %d deploys in all, want the two flows again (4)", got)
+		t.Errorf("a redeploy sent %d deploys in all, want the two flows again (4)", got)
 	}
 }
 
@@ -822,10 +822,11 @@ func TestPlan_OfFlowsIssuesNoWriteButTheQuoteAndTheCheck(t *testing.T) {
 		t.Fatal("the plan never asked the platform about a flow, so this test checked nothing")
 	}
 	for _, hit := range rec.hits {
-		if strings.HasPrefix(hit, "GET ") || hit == "POST /ops/slice/price" || hit == "POST /ops/atomic/flow/validate" {
+		if strings.HasPrefix(hit, "GET ") || hit == "POST /ops/slice/plan" || hit == "POST /ops/slice/price" ||
+			hit == "POST /ops/atomic/flow/validate" {
 			continue
 		}
-		t.Errorf("A PLAN ISSUED %q. It reads, asks for a quote and for a check, and writes nothing.", hit)
+		t.Errorf("A PLAN ISSUED %q. It reads, asks for a plan, and writes nothing.", hit)
 	}
 }
 

@@ -24,15 +24,16 @@ func applyIn(t *testing.T, body string, dirs ...string) {
 	t.Chdir(dir)
 }
 
-// applyAgreeingAtZero drives `drift apply` on the Driftfile in the working
-// directory, with nobody at a terminal and the price agreed at 0: what a stub
-// that answers `{}` to /ops/slice/price quotes. A plan that asks anything else
-// (a removal, a data loss, another price) is refused, as it would be in CI.
+// applyAgreeingAtZero drives the deploy pipeline on the Driftfile in the working
+// directory (local_apply_test.go), with nobody at a terminal and the price agreed
+// at 0: what a stub that answers `{}` to /ops/slice/price quotes. A plan that
+// asks anything else (a removal, a data loss, another price) is refused, as it
+// would be in CI.
 func applyAgreeingAtZero(t *testing.T) error {
 	t.Helper()
 	a := noAnswers()
 	a.price = 0
-	return runApply(applyOptions{noEnvFile: true, answers: a, out: os.Stdout, in: strings.NewReader("")})
+	return runLocalApply(applyOptions{noEnvFile: true, answers: a, out: os.Stdout, in: strings.NewReader("")})
 }
 
 // runPlanCmd drives `drift plan` through the real command, so the flag wiring

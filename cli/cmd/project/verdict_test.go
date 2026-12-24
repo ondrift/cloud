@@ -101,7 +101,11 @@ func TestApply_PrintsTheHeaderThePlanPrintsForAnUnreadSlice(t *testing.T) {
 
 	// What the apply goes on to do is not the subject; it may fail once the
 	// functions cannot be listed.
-	out := captureStdout(t, func() { _ = applyAgreeingAtZero(t) })
+	out := captureStdout(t, func() {
+		a := noAnswers()
+		a.price = 0
+		_ = runApply(applyOptions{noEnvFile: true, answers: a, out: os.Stdout, in: strings.NewReader("")})
+	})
 	if got := headerOf(t, out); got != "unchanged (not fully read)" {
 		t.Errorf("drift apply gives a slice it could not read in full the header %q, want %q:\n%s", got, "unchanged (not fully read)", out)
 	}
@@ -244,8 +248,8 @@ func TestPlanVerdict_ReadsTheFilesSliceAndLeavesTheActiveSliceAlone(t *testing.T
 			if _, err := PlanVerdict(PlanOptions{NoEnvFile: true}, io.Discard); err != nil {
 				t.Fatalf("PlanVerdict: %v", err)
 			}
-			if !slices.Equal(asked, []string{"fxevm-testnode"}) {
-				t.Errorf("the plan read the slices %q, want the Driftfile's slice fxevm-testnode once", asked)
+			if len(asked) == 0 || slices.ContainsFunc(asked, func(s string) bool { return s != "fxevm-testnode" }) {
+				t.Errorf("the plan read the slices %q, want the Driftfile's slice fxevm-testnode only", asked)
 			}
 			got, set := os.LookupEnv(common.SliceEnv)
 			if set != c.set || got != c.active {
@@ -283,7 +287,7 @@ func TestPlanVerdict_WithoutASessionOrTheNetworkIsTheErrorAndNoVerdict(t *testin
 				common.APIBaseURL = "http://127.0.0.1:1"
 				t.Cleanup(func() { common.APIBaseURL = previous })
 			},
-			want: "fetch slice",
+			want: "couldn't reach the Drift API",
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {

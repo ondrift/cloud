@@ -176,7 +176,7 @@ func runApplyRemoving(t *testing.T, removals ...string) error {
 	for _, r := range removals {
 		a.removes[r] = true
 	}
-	return runApply(applyOptions{noEnvFile: true, answers: a, out: os.Stdout, in: strings.NewReader("")})
+	return runLocalApply(applyOptions{noEnvFile: true, answers: a, out: os.Stdout, in: strings.NewReader("")})
 }
 
 // stubSliceWithEdge is a slice that exists and is ready, answering every route

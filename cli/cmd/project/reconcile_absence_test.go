@@ -19,6 +19,8 @@ import (
 type recorder struct {
 	mu   sync.Mutex
 	hits []string
+	// platform is what answered the plan and apply routes.
+	platform *fakePlatform
 }
 
 func (r *recorder) note(method, path string) {
@@ -43,10 +45,18 @@ func (r *recorder) count(want string) int {
 // seeds a scratch session, so no request reaches the operator's real ~/.drift.
 func stubAPI(t *testing.T, h http.HandlerFunc) *recorder {
 	t.Helper()
-	rec := &recorder{}
+	platform := &fakePlatform{}
+	rec := &recorder{platform: platform}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rec.note(r.Method, r.URL.Path)
-		h(w, r)
+		switch r.URL.Path {
+		case planRoute:
+			platform.plan(w, r)
+		case applyRoute:
+			platform.apply(w, r)
+		default:
+			h(w, r)
+		}
 	}))
 	t.Cleanup(srv.Close)
 

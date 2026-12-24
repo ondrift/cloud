@@ -156,9 +156,8 @@ func TestEnvironment_PlanAndApplyAnEnvironmentAgainstItsOwnSlice(t *testing.T) {
 	if aerr != nil {
 		t.Fatalf("apply staging: %v", aerr)
 	}
-	bodies := p.bodies["POST /ops/slice"]
-	if len(bodies) != 1 || bodies[0]["name"] != "fxevm-testnode-staging" {
-		t.Fatalf("apply staging did not create staging's slice: %v", bodies)
+	if sent := p.platform.sent(); len(sent) != 1 || sent[0].Slice != "fxevm-testnode-staging" || sent[0].Environment != "staging" {
+		t.Fatalf("apply staging did not apply staging's slice: %+v", sent)
 	}
 	if *deployed != 1 {
 		t.Errorf("deployed %d times", *deployed)
@@ -174,8 +173,7 @@ func TestEnvironment_APlanFileAppliesTheEnvironmentItWasPlannedFor(t *testing.T)
 	if _, err := runApplyTest(t, noAnswers(), planFile); err != nil {
 		t.Fatalf("apply plan.json: %v", err)
 	}
-	bodies := p.bodies["POST /ops/slice"]
-	if len(bodies) != 1 || bodies[0]["name"] != "fxevm-testnode-staging" {
-		t.Fatalf("the plan file's environment was not the one applied: %v", bodies)
+	if sent := p.platform.sent(); len(sent) != 1 || sent[0].Slice != "fxevm-testnode-staging" || sent[0].Environment != "staging" {
+		t.Fatalf("the plan file's environment was not the one applied: %+v", sent)
 	}
 }

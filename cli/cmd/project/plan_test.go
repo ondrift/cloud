@@ -159,7 +159,7 @@ func TestPlan_IssuesNoWriteButThePriceQuote(t *testing.T) {
 		t.Fatalf("the plan never read the slice or never asked for a price: %v", rec.hits)
 	}
 	for _, hit := range rec.hits {
-		if strings.HasPrefix(hit, "GET ") || hit == "POST /ops/slice/price" {
+		if strings.HasPrefix(hit, "GET ") || hit == "POST /ops/slice/price" || hit == "POST /ops/slice/plan" {
 			continue
 		}
 		t.Errorf("A PLAN ISSUED %q. It reads, asks for a quote, and writes nothing.", hit)

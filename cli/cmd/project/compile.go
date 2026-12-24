@@ -92,6 +92,11 @@ type Compiled struct {
 	// Addresses maps each booking key to the address the plan prints it under
 	// ("post:rpc" → "function POST /rpc").
 	Addresses map[string]string
+	// EnvReads is the name of each variable the file reads, a write-only value's
+	// among them, and FileReads each file its file() calls read, by its path as
+	// written. Both are sorted, and hold names and no values.
+	EnvReads  []string
+	FileReads []string
 }
 
 // WriteOnlyRef is one value the platform stores and never returns.
@@ -195,6 +200,7 @@ func CompileDriftfileEnv(path, env string) (*Compiled, error) {
 		return nil, err
 	}
 	c.out.Manifest = m
+	c.out.EnvReads, c.out.FileReads = sortedNames(ev.envRead), sortedNames(ev.fileRead)
 	return c.out, nil
 }
 

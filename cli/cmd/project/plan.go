@@ -2,20 +2,18 @@ package project
 
 // plan.go — `drift plan`: what applying this Driftfile would do to the slice.
 //
-// The plan is a real diff. It compiles the file, reads the live slice (its
-// shape, the code each slot runs, its sites, secrets, keys, edge, domains and SQL
-// databases, the documents of each collection the file seeds and each cache entry
-// it declares), asks the platform to price the compiled shape, and prints every
-// difference with what it costs, whether the slice restarts, and what it removes.
-// A slice that does not exist yet is "would create", priced.
+// The platform makes the plan (platform.go): it compares the file with the live
+// slice, prices the shape and reaches a verdict. This reads what only this
+// machine has, asks, and prints the answer. A slice that does not exist yet is
+// "would create", priced.
 //
-// # Read-only, and checked
+// The rest of this file compares a compiled file with a slice read over the
+// platform's routes. The commands do not use it.
 //
-// Every request a plan makes is a GET, except one: POST /ops/slice/price,
-// which quotes a shape and writes nothing (the platform's own handler says so:
-// it does not touch the database, record usage, or bind a quote). The live
-// slice is the state, so there is nothing local to write either.
-// TestPlan_IssuesNoWriteButThePriceQuote holds every request to that.
+// # Read-only
+//
+// A plan changes nothing: besides reads, its one request is POST
+// /ops/slice/plan.
 //
 // # A match is a claim about every fact
 //
@@ -28,11 +26,10 @@ package project
 //
 // Two things are in the plan that apply does not change, and neither is a
 // difference. A declared domain that is not live yet, or whose wildcard flag the
-// slice holds the other way, is a line with no mark, an entry in the verdict's
-// attention list and a "Needs you" line (planDiff.attend). What the slice holds
-// and the file does not name (unnamed.go) is a section the plan prints and a list
-// `drift apply` closes with: apply removes none of it, because a slice can serve
-// more than one project.
+// slice holds the other way, is a line with no mark and a "Needs you" line. What
+// the slice holds and the file does not name (unnamed.go) is a section the plan
+// prints and a list `drift apply` closes with: apply removes none of it, because
+// a slice can serve more than one project.
 
 import (
 	"bytes"
@@ -127,7 +124,11 @@ the slice recorded when the site was deployed: "unchanged (digest ab12…)", or
 serves it at another route. A site the slice holds no digest for (one deployed
 before the slice kept them, or a platform that does not list them) says "files
 not compared" and is unread. Apply uploads a site only when its route or its
-digest differs, and --force uploads every site.
+digest differs.
+
+The platform makes the plan. It is sent the Driftfile, the files it names, the
+digest of each function's code and each site's folder, and the variables the
+file reads, and no other part of this terminal's environment.
 
 A script reads the verdict from the exit status with --exit-code: 0 when it is a
 match, 2 when it is create or differs, 3 when it is unread, 1 when the plan
@@ -144,19 +145,20 @@ not change the status: the slice is still the file.`,
 				o.Environment = args[0]
 			}
 
-			p, data, err := readPlan(o, os.Stdout, os.Stderr)
+			in, a, err := readPlan(o, os.Stdout, os.Stderr)
 			if err != nil {
 				return err
 			}
-			v := p.render(os.Stdout)
+			printPlan(os.Stdout, in, a)
+			printPlanEnd(os.Stdout, a)
 			if outFile != "" {
-				if err := writePlanFile(outFile, data, p, p.diff()); err != nil {
+				if err := writePlanFile(outFile, in, a); err != nil {
 					return fmt.Errorf("write the plan file: %w", err)
 				}
 				fmt.Printf("  Plan written to %s: `drift apply %s` applies exactly this, or refuses if anything moved.\n\n", outFile, outFile)
 			}
 			if exitCode {
-				return v.exitError()
+				return a.verdict().exitError()
 			}
 			return nil
 		},
@@ -186,8 +188,8 @@ type PlanOptions struct {
 
 // readPlan is every plan's way in, for `drift plan` and for PlanVerdict: it reads
 // the Driftfile in the working directory, sets the variables it reads, refreshes
-// the schema, compiles the file and reads the live slice. It returns the plan's
-// state and the Driftfile's bytes, which a plan file records.
+// the schema, compiles the file and asks the platform for the plan. It returns
+// what the plan was asked with and what was answered.
 //
 // The variables it set are reported to diag and the environment it plans to out.
 // Two notices come from further down and go to stderr whatever out and diag are:
@@ -196,7 +198,7 @@ type PlanOptions struct {
 //
 // It leaves the process's active slice set to the file's, which is how every read
 // names it; PlanVerdict puts the caller's slice back.
-func readPlan(o PlanOptions, out, diag io.Writer) (*planState, []byte, error) {
+func readPlan(o PlanOptions, out, diag io.Writer) (*planInputs, *platformPlan, error) {
 	path, err := requireDriftfile()
 	if err != nil {
 		return nil, nil, err
@@ -224,18 +226,15 @@ func readPlan(o PlanOptions, out, diag io.Writer) (*planState, []byte, error) {
 		fmt.Fprintf(out, "  %s environment %s → slice %s\n", common.Hint("·"), o.Environment, common.Highlight(c.Manifest.Name()))
 	}
 
-	// Every read below names this file's slice. The ones that resolve a slice
-	// from the session read the active one, so for this process the active slice
-	// is the file's. Nothing is written to the session.
-	if err := os.Setenv(common.SliceEnv, c.Manifest.Name()); err != nil {
-		return nil, nil, err
-	}
-
-	p, err := gatherPlan(c, false)
+	in, err := preparePlan(path, data, c, o.Environment)
 	if err != nil {
 		return nil, nil, err
 	}
-	return p, data, nil
+	a, err := in.ask()
+	if err != nil {
+		return nil, nil, err
+	}
+	return in, a, nil
 }
 
 type liveAPIKey struct {
@@ -1248,57 +1247,6 @@ func ShapeLimits(c *Compiled) []LimitLine {
 	return out
 }
 
-// ─── printing ───────────────────────────────────────────────────────────────
-
-// render prints the plan, then how to apply it, and returns the verdict it
-// printed. A plan with nothing to apply ends on what the verdict says: that the
-// slice is the file, or that nothing differs in what could be read, with each fact
-// that could not be.
-func (p *planState) render(out io.Writer) Verdict {
-	d := p.renderBody(out)
-	v := p.verdict(d)
-	d.unnamed.printHeld(out)
-	switch v.State {
-	case VerdictMatch:
-		fmt.Fprintf(out, "  Nothing to change.\n\n")
-		return v
-	case VerdictUnread:
-		fmt.Fprintf(out, "  Nothing differs in what could be read.\n")
-		for _, line := range v.Unread {
-			fmt.Fprintf(out, "    %s\n", line)
-		}
-		fmt.Fprintln(out)
-		return v
-	}
-	hint := "drift apply"
-	flags := p.approvalFlags(d)
-	fmt.Fprintf(out, "  Apply with:  %-16s (asks for each of the above)\n", hint)
-	if len(flags) > 0 {
-		fmt.Fprintf(out, "         or:   %s %s\n", hint, strings.Join(flags, " "))
-	}
-	fmt.Fprintln(out)
-	return v
-}
-
-// approvalFlags are the flags that answer every question this plan raises,
-// for a run with nobody to ask.
-func (p *planState) approvalFlags(d *planDiff) []string {
-	var flags []string
-	if p.choosesFree() && !p.freeFull() {
-		flags = append(flags, "--use-free-slice")
-	}
-	if p.priceAsked() {
-		flags = append(flags, fmt.Sprintf("--approve-price %d", p.priceNew))
-	}
-	for _, r := range d.removes {
-		flags = append(flags, fmt.Sprintf("--approve-remove %q", guardAddress(r)))
-	}
-	for _, l := range d.dataLoss {
-		flags = append(flags, fmt.Sprintf("--allow-data-loss %q", guardAddress(l)))
-	}
-	return flags
-}
-
 // priceAsked is whether applying this plan agrees to a new monthly figure: a
 // slice created on monthly billing, or a monthly price that moves.
 func (p *planState) priceAsked() bool {
@@ -1311,54 +1259,6 @@ func (p *planState) priceAsked() bool {
 // guardAddress is what a removal or a data loss is named by on the command
 // line: its address, without the explanation in brackets.
 func guardAddress(s string) string { return strings.SplitN(s, " (", 2)[0] }
-
-// renderBody prints the diff and its summary, and returns the diff.
-func (p *planState) renderBody(out io.Writer) *planDiff {
-	d := p.diff()
-	c := p.c
-	who := c.Manifest.Name()
-	if p.user != "" {
-		who = p.user + "/" + who
-	}
-
-	fmt.Fprintf(out, "\n  %-50s %s\n\n", "slice "+who, p.verdict(d).State.header())
-
-	width := 24
-	for _, l := range d.lines {
-		if len(l.address) > width {
-			width = len(l.address)
-		}
-	}
-	for _, l := range d.lines {
-		fmt.Fprintf(out, "  %s %-*s  %s\n", l.mark, width, l.address, l.detail)
-	}
-	for _, n := range d.notes {
-		fmt.Fprintf(out, "  ! %s\n", n)
-	}
-	if p.buildErr != nil {
-		fmt.Fprintf(out, "  ! the build cannot read this project, and apply would refuse: %v\n", p.buildErr)
-	}
-
-	fmt.Fprintln(out)
-	fmt.Fprintf(out, "  Price     %s\n", p.priceLine())
-	if line := p.freeLine(); line != "" {
-		fmt.Fprintf(out, "  Free      %s\n", line)
-	}
-	fmt.Fprintf(out, "  Restart   %s\n", p.restartLine())
-	if len(d.removes) == 0 {
-		fmt.Fprintf(out, "  Removes   nothing\n")
-	} else {
-		fmt.Fprintf(out, "  Removes   %s\n", strings.Join(d.removes, "\n            "))
-	}
-	if len(d.dataLoss) > 0 {
-		fmt.Fprintf(out, "  Data      could be lost: %s\n", strings.Join(d.dataLoss, "\n                           "))
-	}
-	if len(d.attention) > 0 {
-		fmt.Fprintf(out, "  Needs you %s\n", strings.Join(d.attention, "\n            "))
-	}
-	fmt.Fprintln(out)
-	return d
-}
 
 // choosesFree is whether applying this plan creates a free slice: a slice that
 // does not exist yet, whose shape fits the free grant, and that the person has

@@ -30,6 +30,12 @@ is compiled in (`common.APIBaseURL`) and overridden at run time by `DRIFT_API_UR
 
 Each is pinned by a test; read it before you change the rule.
 
+- **The platform plans and applies.** `drift plan` and `drift apply` send `POST /ops/slice/plan` and
+  `POST /ops/slice/apply` the file, the files it names, a digest of each slot's code and each site's
+  folder, and the variables the file reads and no other (`cmd/project/platform.go`), and print what is
+  answered. An apply builds only what the slice does not run, is sent once, and is followed by
+  reading its run; a lost answer is never sent again (`platformapply.go`). `TestPlatform*` hold it.
+  The comparison and the deploy pipeline still in this package are used by no command.
 - **The Driftfile is the whole declaration.** Nothing reads a function's trigger, gate or memory
   out of source comments. `cmd/atomic/common/parse.go` only finds the callable the manifest names.
 - **The schema in `testdata` is at least the format the CLI implements.** CI installs
@@ -56,10 +62,7 @@ Each is pinned by a test; read it before you change the rule.
   `cron` beside any other trigger is refused); and it holds the function to declaring every secret
   and variable the flow reads (`ReadFlowFacts`: two kinds of reference and the secret an outside
   call signs in with, never a second validator). Everything else about a flow, a cycle, a reference
-  to a step that does not come before, a limit, is the platform's, and `drift plan` asks it through
-  `POST /ops/atomic/flow/validate` with the function's declaration. A `drift plan` or `drift apply`
-  of a slice from before flows says so in one sentence (`flow_runtime_unsupported`, DRIFT-1026) and
-  changes nothing. The path of a flow file is held to a file of `flows/` before it is opened, and a
+  to a step that does not come before, a limit, is the platform's, and its plan says it. The path of a flow file is held to a file of `flows/` before it is opened, and a
   link is refused, so a Driftfile cannot make the CLI read and send another file.
   `TestCompile_*Flow*`, `TestApply_*Flow*`, `TestPlan_*Flow*` and the tests of `cmd/flow` hold it.
 - **The flow schema in `testdata` is held like the Driftfile's, with one difference.**

@@ -251,7 +251,7 @@ func assertEdgeApplyRefuses(t *testing.T, body string, wants ...string) {
 	withRealSchema(t)
 	applyIn(t, body, "site")
 
-	err := runApply(applyOptions{noEnvFile: true, answers: noAnswers(), out: os.Stdout, in: strings.NewReader("")})
+	err := runLocalApply(applyOptions{noEnvFile: true, answers: noAnswers(), out: os.Stdout, in: strings.NewReader("")})
 	if err == nil {
 		t.Fatal("a file that should be refused was applied")
 	}

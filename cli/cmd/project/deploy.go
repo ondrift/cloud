@@ -33,8 +33,7 @@ import (
 // looks for `./Driftfile` and nowhere else.
 const driftfileName = "Driftfile"
 
-// forceRedeploy, when set by `drift apply --force`, makes applyAtomic redeploy
-// every slot, and applyCanvas upload every site, regardless of whether its
+// forceRedeploy, when set, makes applyAtomic redeploy every slot, and applyCanvas upload every site, regardless of whether its
 // digest matches what is already deployed. Read in both, which run concurrently
 // under applySliceInOrder and can't easily take extra parameters.
 var forceRedeploy bool

@@ -148,7 +148,7 @@ func TestApply_AnUndeclaredAlertIsARemovalItAsksAbout(t *testing.T) {
 	a := noAnswers()
 	a.price = 0
 	a.removes["alert old-alert"] = true
-	if err := runApply(applyOptions{noEnvFile: true, answers: a, out: io.Discard, in: strings.NewReader("")}); err != nil {
+	if err := runLocalApply(applyOptions{noEnvFile: true, answers: a, out: io.Discard, in: strings.NewReader("")}); err != nil {
 		t.Fatalf("apply with the removal agreed: %v", err)
 	}
 	if len(p.deleted) != 1 || p.deleted[0] != "old-alert" {

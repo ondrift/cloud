@@ -27,7 +27,7 @@ func liveAtFileShape(t *testing.T) string {
 	return string(raw)
 }
 
-// runApplyAgreeingToRemove drives `drift apply` on the Driftfile in the working
+// runApplyAgreeingToRemove drives the deploy pipeline on the Driftfile in the working
 // directory, with the price agreed at 0 and each of removes agreed to by its
 // address, as `--approve-remove` would.
 func runApplyAgreeingToRemove(t *testing.T, removes ...string) error {
@@ -37,7 +37,7 @@ func runApplyAgreeingToRemove(t *testing.T, removes ...string) error {
 	for _, r := range removes {
 		a.removes[r] = true
 	}
-	return runApply(applyOptions{noEnvFile: true, answers: a, out: os.Stdout, in: strings.NewReader("")})
+	return runLocalApply(applyOptions{noEnvFile: true, answers: a, out: os.Stdout, in: strings.NewReader("")})
 }
 
 const helloHandler = "function GetHello(req) { return [200, 'OK', {}]; }\nmodule.exports = { GetHello };\n"

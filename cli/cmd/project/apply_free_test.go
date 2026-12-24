@@ -28,7 +28,7 @@ func freeSlotsAre(t *testing.T, limit int, held ...string) {
 func freeApplyFixture(t *testing.T, file string) (*applyPlatform, *int) {
 	t.Helper()
 	p := &applyPlatform{bodies: map[string][]map[string]any{}}
-	stubAPI(t, p.handler(t))
+	p.platform = stubAPI(t, p.handler(t)).platform
 	withRealSchema(t)
 
 	dir := t.TempDir()
@@ -71,9 +71,8 @@ func TestApply_ANewSliceInsideTheFreeGrantNeedsTheFreeSliceAnswered(t *testing.T
 	if _, err := runFreeApply(t, a, false, ""); err != nil {
 		t.Fatalf("apply --use-free-slice: %v", err)
 	}
-	bodies := p.bodies["POST /ops/slice"]
-	if len(bodies) != 1 || bodies[0]["tier"] != "hacker" {
-		t.Fatalf("the free slice was not created as one: %v", bodies)
+	if sent := p.platform.sent(); len(sent) != 1 || sent[0].DeclinedFree {
+		t.Fatalf("the free slice was not applied as one: %+v", sent)
 	}
 }
 
@@ -89,9 +88,11 @@ func TestApply_ANewFreeSliceIsCreatedFromTheFilesWholeDeclaration(t *testing.T) 
 
 	a := noAnswers()
 	a.useFree = true
-	if _, err := runFreeApply(t, a, false, ""); err != nil {
-		t.Fatalf("apply --use-free-slice: %v", err)
-	}
+	captureStdout(t, func() {
+		if err := runLocalApply(applyOptions{noEnvFile: true, answers: a, out: os.Stdout, in: strings.NewReader("")}); err != nil {
+			t.Fatalf("the pipeline: %v", err)
+		}
+	})
 	bodies := p.bodies["POST /ops/slice"]
 	if len(bodies) != 1 {
 		t.Fatalf("create bodies = %v", bodies)
@@ -120,8 +121,8 @@ func TestApply_TheFreeQuestionNamesTheNumbersAndNoMeansPriced(t *testing.T) {
 	if !strings.Contains(out, "You have 2 of 3 free slices — make this the 3rd?") {
 		t.Errorf("the question does not carry the platform's numbers:\n%s", out)
 	}
-	if got := p.bodies["POST /ops/slice"]; len(got) != 1 || got[0]["tier"] != "hacker" {
-		t.Fatalf("yes did not create a free slice: %v", got)
+	if sent := p.platform.sent(); len(sent) != 1 || sent[0].DeclinedFree {
+		t.Fatalf("yes did not apply a free slice: %+v", sent)
 	}
 }
 
@@ -154,9 +155,8 @@ func TestApply_ChoosingPricedOverAnOpenFreeSlotNeedsTheQuotedPrice(t *testing.T)
 	if _, err := runFreeApply(t, a, false, ""); err != nil {
 		t.Fatalf("apply --approve-price 0: %v", err)
 	}
-	bodies := p.bodies["POST /ops/slice"]
-	if len(bodies) != 1 || bodies[0]["tier"] != "custom" {
-		t.Fatalf("agreeing to a price did not create a priced slice: %v", bodies)
+	if sent := p.platform.sent(); len(sent) != 1 || !sent[0].DeclinedFree {
+		t.Fatalf("agreeing to a price did not apply a priced slice: %+v", sent)
 	}
 }
 

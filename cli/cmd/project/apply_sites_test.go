@@ -160,7 +160,7 @@ func TestApply_ASiteThatDiffersFromTheSlicesIsUploaded(t *testing.T) {
 	}
 }
 
-func TestApply_ForceUploadsEverySite(t *testing.T) {
+func TestApply_RedeployUploadsEverySite(t *testing.T) {
 	slice, _, apply := siteProject(t)
 	apply()
 	forceRedeploy = true
@@ -169,7 +169,7 @@ func TestApply_ForceUploadsEverySite(t *testing.T) {
 	apply()
 
 	if len(slice.sites) != 2 {
-		t.Errorf("%d uploads in all, want --force to upload the site that matched", len(slice.sites))
+		t.Errorf("%d uploads in all, want a redeploy to upload the site that matched", len(slice.sites))
 	}
 }
 

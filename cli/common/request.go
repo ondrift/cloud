@@ -128,9 +128,22 @@ func DoRequestWithHeaders(method, url string, body io.Reader, headers map[string
 	return doRequestWithHeaders(context.Background(), method, url, body, headers)
 }
 
+// DoRequestWithin is DoRequestWithHeaders for a request that takes longer than
+// the 30 seconds every other one is allowed, such as an upload: each send is
+// given within.
+func DoRequestWithin(within time.Duration, method, url string, body io.Reader, headers map[string]string) (*http.Response, error) {
+	client := &http.Client{Timeout: within, Transport: httpClient.Transport}
+	return doRequest(context.Background(), client, method, url, body, headers)
+}
+
 // doRequestWithHeaders is the context-aware core shared by all request
 // helpers. ctx bounds both the initial send and the post-refresh retry.
 func doRequestWithHeaders(ctx context.Context, method, url string, body io.Reader, headers map[string]string) (*http.Response, error) {
+	return doRequest(ctx, httpClient, method, url, body, headers)
+}
+
+// doRequest sends through client.
+func doRequest(ctx context.Context, client *http.Client, method, url string, body io.Reader, headers map[string]string) (*http.Response, error) {
 	var bodyBytes []byte
 	if body != nil {
 		var err error
@@ -148,7 +161,7 @@ func doRequestWithHeaders(ctx context.Context, method, url string, body io.Reade
 		for k, v := range headers {
 			req.Header.Set(k, v)
 		}
-		return httpClient.Do(req)
+		return client.Do(req)
 	}
 	// A slice cooled for want of requests answers its first call with a 503 that
 	// says it is warming. That is a wait, not a failure: see warming.go.

@@ -33,6 +33,8 @@ type liveDomain struct {
 	// Wildcard is whether every subdomain of Host routes to the slice. The
 	// platform leaves it out when it is off.
 	Wildcard bool `json:"wildcard"`
+	// TXTToken is what the DNS record that proves the domain holds.
+	TXTToken string `json:"txt_token"`
 }
 
 // declaredDomain is one host the Driftfile declares, and whether its block asks

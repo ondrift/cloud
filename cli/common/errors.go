@@ -474,6 +474,13 @@ func (e *APIError) pathMayHaveMoved() bool {
 		isBareNotFound(e.Detail)
 }
 
+// NoSuchRoute reports whether this refusal is the platform not serving the path
+// at all, as a platform older than the route answers it, rather than not holding
+// the thing the path named.
+func (e *APIError) NoSuchRoute() bool {
+	return e.Status == http.StatusNotFound && isBareNotFound(e.Detail)
+}
+
 // throttled reports whether this refusal is a rate limit that clears by itself:
 // a 429 that says when to retry.
 func (e *APIError) throttled() bool {
