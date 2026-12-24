@@ -196,10 +196,25 @@ func TestApply_ANewSliceAsksForAFreeOne(t *testing.T) {
 
 	// None is open: refused, naming the ones held.
 	held.Held = append(held.Held, FreeSliceRef{Name: "second", Slot: 2}, FreeSliceRef{Name: "third", Slot: 3})
-	f.answer = strings.Replace(newSlicePlan, `[{"kind":"use_free_slice"}]`, `[]`, 1)
+	f.answer = strings.Replace(newSlicePlan, `[{"kind":"use_free_slice"}]`, `[],"free":"it fits the free slice, and you hold all 3"`, 1)
 	_, err = runApplyTest(t, noAnswers(), "")
 	if err == nil || !strings.Contains(err.Error(), "you hold all 3") || !strings.Contains(err.Error(), "second") || len(f.applies) != 0 {
 		t.Errorf("a full account: %v", err)
+	}
+}
+
+// Where the platform takes no payment a plan says nothing of a price or a free
+// slice: a new slice is applied with nothing asked, and the plan prints neither.
+func TestApply_ANewSliceIsAskedNothingWhereNobodyPays(t *testing.T) {
+	f := &scripted{run: ranOnce, answer: `{"slice":"fxevm-testnode","verdict":"create","fingerprint":"fp-1",
+ "lines":[{"mark":"+","address":"queue txs","detail":"16MiB"}],"price":"","restart":"no","questions":[]}`}
+	scriptedIn(t, f, nil)
+	out, err := runApplyTest(t, noAnswers(), "")
+	if err != nil || len(f.applies) != 1 {
+		t.Fatalf("%v, %d applies", err, len(f.applies))
+	}
+	if strings.Contains(out, "Price") || strings.Contains(out, "Free ") {
+		t.Errorf("the plan speaks of money:\n%s", out)
 	}
 }
 
