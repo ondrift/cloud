@@ -355,7 +355,10 @@ func printPlan(out io.Writer, in *planInputs, a *platformPlan) {
 	}
 
 	fmt.Fprintln(out)
-	fmt.Fprintf(out, "  Price     %s\n", a.Price)
+	// Where the platform takes no payment a plan says nothing of a price.
+	if a.Price != "" {
+		fmt.Fprintf(out, "  Price     %s\n", a.Price)
+	}
 	if a.Free != "" {
 		fmt.Fprintf(out, "  Free      %s\n", a.Free)
 	}

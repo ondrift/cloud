@@ -442,8 +442,9 @@ func (o *applyOptions) settle(a *platformPlan) error {
 	// A new slice the platform neither offers as a free one nor prices is one that
 	// fits the free grant with none open. It is refused, naming the ones held:
 	// emptying a slice is a decision made on purpose, never a side effect of
-	// applying a file.
-	if VerdictState(a.Verdict) == VerdictCreate && !a.asks(askFreeSlice) && !a.asks(askPrice) && a.NewCents == 0 {
+	// applying a file. Where the platform takes no payment the plan says nothing of
+	// free slices, and there is nothing to hold open.
+	if VerdictState(a.Verdict) == VerdictCreate && a.Free != "" && !a.asks(askFreeSlice) && !a.asks(askPrice) && a.NewCents == 0 {
 		why := a.Free
 		if free, err := fetchFreeSlots(); err == nil && free.Full() {
 			why = free.fullRefusal()
