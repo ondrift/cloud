@@ -503,7 +503,7 @@ func TestPlatformApply_AQuestionLeftUnansweredSendsNothing(t *testing.T) {
 	}
 }
 
-func TestPlatformApply_ARefusedPlanAndForceSendNothing(t *testing.T) {
+func TestPlatformApply_ARefusedPlanSendsNothing(t *testing.T) {
 	f := &scripted{answer: `{"slice":"fxevm-testnode","verdict":"differs","fingerprint":"fp-1",
 	 "lines":[{"mark":"!","address":"secret K","detail":"$K is not set here: apply would refuse"}],"price":"free","restart":"no"}`}
 	scriptedIn(t, f, nil)
@@ -511,10 +511,6 @@ func TestPlatformApply_ARefusedPlanAndForceSendNothing(t *testing.T) {
 	_, err := runApplyTest(t, noAnswers(), "")
 	if err == nil || !strings.Contains(err.Error(), "secret K: $K is not set here") || !strings.Contains(err.Error(), ".env") {
 		t.Fatalf("a refusing line: %v", err)
-	}
-	err = runApply(applyOptions{force: true, answers: noAnswers(), out: io.Discard})
-	if err == nil || !strings.Contains(err.Error(), "run `drift apply --redeploy`") {
-		t.Fatalf("--force: %v", err)
 	}
 	if len(f.applies) != 0 {
 		t.Fatal("something was sent")

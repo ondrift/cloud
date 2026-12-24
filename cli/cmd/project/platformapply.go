@@ -303,6 +303,8 @@ func (in *planInputs) postApply(parts []sentPart) (*sliceRun, error) {
 		switch {
 		case resp.StatusCode >= 500:
 			return nil, lostSend{err}
+		case behindOf(err) != nil:
+			return nil, behindOf(err)
 		case resp.StatusCode == http.StatusConflict:
 			// The slice or the file is not what the plan was made of, or another
 			// apply holds the slice. Nothing was changed.

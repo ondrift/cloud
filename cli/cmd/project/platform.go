@@ -67,9 +67,11 @@ type platformRequest struct {
 	// again, although the slice holds it already.
 	Redeploy    bool   `json:"redeploy,omitempty"`
 	Fingerprint string `json:"fingerprint,omitempty"`
-	// BaseVersion is the version of the slice's Driftfile an apply's file is
-	// based on (baseversion.go), left out when it is not known.
-	BaseVersion int `json:"base_version,omitempty"`
+	// BaseVersion is the version of the slice's Driftfile the file is based on
+	// (baseversion.go), left out when it is not known. Force has an apply go ahead
+	// although the slice's is newer (behind.go).
+	BaseVersion int  `json:"base_version,omitempty"`
+	Force       bool `json:"force,omitempty"`
 }
 
 // platformPlan is the plan as the platform answers it.
@@ -103,8 +105,11 @@ type platformPlan struct {
 	} `json:"held"`
 	// Refusal is why an apply refuses the file for the names its functions use
 	// and the slice will not have, or "".
-	Refusal     string `json:"refusal"`
-	Fingerprint string `json:"fingerprint"`
+	Refusal string `json:"refusal"`
+	// Behind is what changed on the slice since the version the file is based on,
+	// nil when nothing did or the base is not known.
+	Behind      *sliceBehind `json:"behind"`
+	Fingerprint string       `json:"fingerprint"`
 }
 
 // The kinds of question a plan asks before it is applied.
@@ -163,6 +168,9 @@ func preparePlan(path string, data []byte, c *Compiled, env string) (*planInputs
 		Slice: m.Name(), Driftfile: string(data), Environment: env,
 		Env: map[string]string{}, Files: map[string][]byte{},
 		Slots: map[string]string{}, Sites: map[string]string{},
+	}
+	if rec, ok := readBaseVersion(m.Name(), path); ok {
+		in.req.BaseVersion = rec.Version
 	}
 	for _, name := range c.EnvReads {
 		if value, set := os.LookupEnv(name); set {
@@ -363,6 +371,9 @@ func printPlan(out io.Writer, in *planInputs, a *platformPlan) {
 	if len(a.Attention) > 0 {
 		fmt.Fprintf(out, "  Needs you %s\n", strings.Join(a.Attention, "\n            "))
 	}
+	if b := a.Behind; b != nil {
+		fmt.Fprintf(out, "  Behind    your Driftfile is based on version %d, and the slice's is at version %d\n", b.Base, b.Current)
+	}
 	fmt.Fprintln(out)
 }
 
@@ -370,6 +381,10 @@ func printPlan(out io.Writer, in *planInputs, a *platformPlan) {
 // file does not name, then what the verdict says, or how to apply.
 func printPlanEnd(out io.Writer, a *platformPlan) {
 	a.held().printHeld(out)
+	if b := a.Behind; b != nil {
+		fmt.Fprintf(out, "  Changed on the slice since version %d, and apply refuses to undo it:\n    %s\n"+
+			"  Bring your file up to date with:  drift file pull\n\n", b.Base, strings.Join(b.lines(), "\n    "))
+	}
 	v := a.verdict()
 	switch v.State {
 	case VerdictMatch:
@@ -384,6 +399,9 @@ func printPlanEnd(out io.Writer, a *platformPlan) {
 		return
 	}
 	hint := "drift apply"
+	if a.Behind != nil {
+		hint = "drift apply --force"
+	}
 	fmt.Fprintf(out, "  Apply with:  %-16s (asks for each of the above)\n", hint)
 	if flags := a.approvalFlags(); len(flags) > 0 {
 		fmt.Fprintf(out, "         or:   %s %s\n", hint, strings.Join(flags, " "))

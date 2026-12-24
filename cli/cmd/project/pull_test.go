@@ -529,10 +529,8 @@ func TestPlatformApply_RecordsTheVersionAndSendsItNext(t *testing.T) {
 	if len(f.applies) != 2 || f.applies[0].BaseVersion != 0 || f.applies[1].BaseVersion != 7 {
 		t.Errorf("sent %+v", f.applies)
 	}
-	for _, plan := range f.plans {
-		if plan.BaseVersion != 0 {
-			t.Errorf("a plan sent base_version %d", plan.BaseVersion)
-		}
+	if first, last := f.plans[0], f.plans[len(f.plans)-1]; first.BaseVersion != 0 || last.BaseVersion != 7 {
+		t.Errorf("the plans say base %d, then %d: a plan and its apply say the same", first.BaseVersion, last.BaseVersion)
 	}
 }
 

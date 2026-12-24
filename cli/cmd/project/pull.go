@@ -109,6 +109,9 @@ type storedVersion struct {
 }
 
 func (v storedVersion) who() string {
+	if v.Actor == "" {
+		return fmt.Sprintf("version %d, %s", v.Version, v.At.UTC().Format("2006-01-02 15:04 UTC"))
+	}
 	return fmt.Sprintf("version %d, %s, %s", v.Version, v.Actor, v.At.UTC().Format("2006-01-02 15:04 UTC"))
 }
 

@@ -85,6 +85,12 @@ started, and nothing is sent again.
 Only what changed is built and deployed. --redeploy builds and deploys every
 function and worker and publishes every site again, for a deploy that got stuck.
 
+Apply knows which version of the slice's Driftfile your file is based on: the one
+the last 'drift file pull' or successful apply here left it at. When the slice
+has a newer one, from a teammate or the Portal, apply refuses, and names each
+block that changed, who changed it and when. 'drift file pull' brings your file up
+to date, and --force applies it over those changes, which is recorded.
+
 A seed is additive. A NoSQL collection the file seeds is never dropped: apply
 writes each seed document by its _id, so a document the app added stays and a
 seed document the app changed is written back. A cache entry the file declares
@@ -153,7 +159,7 @@ environment's own slice, with its variables.`,
 	cmd.Flags().StringArrayVar(&removes, "approve-remove", nil, "Agree to remove a resource, by its address as the plan prints it (repeatable)")
 	cmd.Flags().StringArrayVar(&dataLoss, "allow-data-loss", nil, "Agree that a resource's data may be lost, by its address (repeatable)")
 	cmd.Flags().BoolVar(&redeploy, "redeploy", false, "Deploy every function and worker and publish every site again, the unchanged ones too")
-	cmd.Flags().BoolVar(&force, "force", false, "Not available: --redeploy deploys everything again")
+	cmd.Flags().BoolVar(&force, "force", false, "Apply the file although the slice's Driftfile is newer than the version it is based on, undoing what changed since")
 	return cmd
 }
 
@@ -174,7 +180,8 @@ type applyOptions struct {
 	planFile  string
 	// env is the environment to apply, or "" for the default slice. A plan
 	// file carries its own.
-	env   string
+	env string
+	// force applies the file although the slice's is newer than its base.
 	force bool
 	// redeploy deploys and publishes everything the file declares, although the
 	// slice holds it already.
@@ -189,10 +196,6 @@ type applyOptions struct {
 func runApply(o applyOptions) error {
 	if o.in == nil {
 		o.in = os.Stdin
-	}
-	if o.force {
-		return errors.New("nothing was applied: --force is not available. " +
-			"To deploy every function and publish every site again, run `drift apply --redeploy`")
 	}
 	if o.redeploy && o.planFile != "" {
 		return errors.New("nothing was applied: a plan file is applied exactly as it was planned, so --redeploy does not go with one")
@@ -268,7 +271,7 @@ func runApply(o applyOptions) error {
 	// command line, without --use-free-slice. Anyone else is asked, or told which
 	// flag answers the question.
 	in.req.DeclinedFree = (o.answers.price >= 0 || recordedPrice) && !o.answers.useFree
-	in.req.Redeploy = o.redeploy
+	in.req.Redeploy, in.req.Force = o.redeploy, o.force
 
 	var a *platformPlan
 	for {
@@ -296,6 +299,14 @@ func runApply(o applyOptions) error {
 			return err
 		}
 		break
+	}
+
+	switch {
+	case o.force && a.Behind != nil:
+		fmt.Fprintf(o.out, "  Applying over what changed on the slice since version %d:\n    %s\n", a.Behind.Base, strings.Join(a.Behind.lines(), "\n    "))
+	case o.force:
+		fmt.Fprintf(o.out, "  %s --force changes nothing here: it applies a file over newer versions of the slice's, and none is known. "+
+			"--redeploy deploys everything again\n", common.Hint("·"))
 	}
 
 	parts, err := in.buildParts(a, o.out)
@@ -329,9 +340,6 @@ func runApply(o applyOptions) error {
 		}
 	}
 
-	if rec, ok := readBaseVersion(name, path); ok {
-		in.req.BaseVersion = rec.Version
-	}
 	run, err := in.send(parts, o.out)
 	if err != nil {
 		return err
@@ -368,6 +376,9 @@ func runApply(o applyOptions) error {
 // refusal is why applying this plan is refused, or nil. It is reached before any
 // question is asked and before anything is built or sent.
 func (in *planInputs) refusal(a *platformPlan) error {
+	if a.Behind != nil && !in.req.Force {
+		return a.Behind.refusal()
+	}
 	if in.buildErr != nil {
 		return fmt.Errorf("the build cannot read this project, so nothing was applied: %w", in.buildErr)
 	}

@@ -41,7 +41,8 @@ Each is pinned by a test; read it before you change the rule.
   file it names that the project lacks, from the flow the slice runs (`pullflows.go`). It changes no
   other file that is there. Which version a local file is based on is recorded in
   `~/.drift/driftfile-versions.json` by pull and by a successful apply, never in the project
-  (`baseversion.go`), and apply sends it as `base_version`. With it, a pull that would replace an
+  (`baseversion.go`), and plan and apply send it as `base_version`: an apply of a file behind the
+  slice is refused unless `--force` (`behind.go`). With it, a pull that would replace an
   edit of the person's stops and names the block; without it every difference may be theirs.
   Only `--discard-local`, or an answer to a question that names the loss, replaces an edit.
   `TestPull_*` hold it.
