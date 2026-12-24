@@ -1,0 +1,19 @@
+slice "shop" {}
+
+edge {
+  egress {
+    mode = "open"
+  }
+  domain "Shop.example.com" {}
+  rate_limit = "100/s"
+  site_auth {
+    realm = "shop"
+    paths = ["/admin"]
+    user "ana" {
+      password = env("ANA")
+    }
+  }
+  links = ["billing"]
+  allow = ["10.0.0.0/8"]
+  hosts = { "admin.example.com" = "admin" }
+}

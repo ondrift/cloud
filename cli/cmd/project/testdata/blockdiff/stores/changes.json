@@ -1,0 +1,9 @@
+[
+  { "block": "blobs photos", "change": "added" },
+  { "block": "cache banner", "change": "changed" },
+  { "block": "nosql orders", "change": "changed" },
+  { "block": "queue mail", "change": "removed" },
+  { "block": "realtime live", "change": "added" },
+  { "block": "site /", "change": "changed" },
+  { "block": "site /docs", "change": "added" }
+]

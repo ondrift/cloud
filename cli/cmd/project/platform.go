@@ -67,6 +67,9 @@ type platformRequest struct {
 	// again, although the slice holds it already.
 	Redeploy    bool   `json:"redeploy,omitempty"`
 	Fingerprint string `json:"fingerprint,omitempty"`
+	// BaseVersion is the version of the slice's Driftfile an apply's file is
+	// based on (baseversion.go), left out when it is not known.
+	BaseVersion int `json:"base_version,omitempty"`
 }
 
 // platformPlan is the plan as the platform answers it.

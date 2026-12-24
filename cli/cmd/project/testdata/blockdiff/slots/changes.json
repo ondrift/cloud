@@ -1,0 +1,8 @@
+[
+  { "block": "alert items-down", "change": "changed" },
+  { "block": "flow POST /orders", "change": "added" },
+  { "block": "function GET /items", "change": "changed" },
+  { "block": "function GET /old", "change": "removed" },
+  { "block": "function POST /items key", "change": "changed" },
+  { "block": "function QUEUE mail", "change": "changed" }
+]

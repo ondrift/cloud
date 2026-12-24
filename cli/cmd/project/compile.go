@@ -252,12 +252,10 @@ func (c *compiler) compileSlice(f *dfFile) {
 	s := f.Slice[0]
 	name, nameRange := s.Name, s.NameRange
 	if e := c.ev.env; e != nil {
-		// An environment is its own slice: the one it names, or
-		// `<slice>-<env>`.
 		c.out.Environment = e.name
-		name = deriveSliceName(s.Name, e.name)
+		name = e.sliceName(s.Name)
 		if e.hasSlice {
-			name, nameRange = e.slice, e.sliceRange
+			nameRange = e.sliceRange
 		}
 		if re := NamePattern(); re != nil && !re.MatchString(name) {
 			c.ev.errorf(nameRange, "Not a slice name", "environment %q is applied to slice %q, which is not a slice name.", e.name, name)

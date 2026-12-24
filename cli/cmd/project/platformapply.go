@@ -358,9 +358,10 @@ func (in *planInputs) send(parts []sentPart, out io.Writer) (*sliceRun, error) {
 		"Run `drift plan` to see how the slice stands before applying again: %w", in.req.Slice, lost.cause)
 }
 
-// follow prints each step of a run as it goes, until the run ends. It returns nil
-// only for a run that succeeded.
-func follow(sliceName string, run *sliceRun, out io.Writer) error {
+// follow prints each step of a run as it goes, until the run ends. It returns no
+// error only for a run that succeeded, and then the Driftfile version the run
+// stored, or 0.
+func follow(sliceName string, run *sliceRun, out io.Writer) (int, error) {
 	said := map[int]string{}
 	say := func(r *sliceRun) {
 		for i, s := range r.Steps {
@@ -388,11 +389,11 @@ func follow(sliceName string, run *sliceRun, out io.Writer) error {
 			if run.Version > 0 {
 				fmt.Fprintf(out, "\n  The slice's Driftfile is now version %d.\n", run.Version)
 			}
-			return nil
+			return run.Version, nil
 		case runFailed:
-			return fmt.Errorf("the apply failed: %s\n  What the steps before it did stays done. Applying the file again finishes it", run.Error)
+			return 0, fmt.Errorf("the apply failed: %s\n  What the steps before it did stays done. Applying the file again finishes it", run.Error)
 		case runInterrupted:
-			return fmt.Errorf("the apply was interrupted on the platform and will not finish. " +
+			return 0, fmt.Errorf("the apply was interrupted on the platform and will not finish. " +
 				"What its finished steps did stays done. Applying the file again finishes it")
 		}
 		time.Sleep(followEvery)
@@ -402,10 +403,10 @@ func follow(sliceName string, run *sliceRun, out io.Writer) error {
 			if time.Since(lastRead) < followGiveUp {
 				continue
 			}
-			return fmt.Errorf("the apply was started and can no longer be followed, so how it ended is not known. "+
+			return 0, fmt.Errorf("the apply was started and can no longer be followed, so how it ended is not known. "+
 				"It goes on without this command; run `drift plan` to see how the slice stands: %w", err)
 		case now == nil:
-			return fmt.Errorf("the platform no longer holds this apply, because it keeps only the newest of a slice, " +
+			return 0, fmt.Errorf("the platform no longer holds this apply, because it keeps only the newest of a slice, " +
 				"so how it ended is not known. Run `drift plan` to see how the slice stands")
 		}
 		run, lastRead = now, time.Now()

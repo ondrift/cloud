@@ -1,0 +1,39 @@
+slice "shop" {}
+
+atomic {
+  backend "api" {
+    dir = "atomic"
+
+    function "GET /items" {
+      handler = "GetItems"
+      memory  = "64MiB"
+    }
+    function "POST /items" {
+      handler = "PostItems"
+      memory  = "32MiB"
+      auth {
+        api_key = env("NEW_ITEMS_KEY")
+      }
+      alert "items-down" {
+        webhook   = env("HOOK")
+        threshold = 5
+      }
+    }
+    flow "POST /orders" {
+      file   = "flows/orders.flow.json"
+      memory = "32MiB"
+    }
+    worker "sweeper" {
+      handler = "Sweep"
+      memory  = "64MiB"
+    }
+  }
+  backend "jobs" {
+    dir = "jobs"
+
+    function "QUEUE mail" {
+      handler = "Mail"
+      memory  = "32MiB"
+    }
+  }
+}

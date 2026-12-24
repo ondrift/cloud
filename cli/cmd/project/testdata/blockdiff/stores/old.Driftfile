@@ -1,0 +1,26 @@
+slice "shop" {}
+
+backbone {
+  sql "books" {
+    size = "64MiB"
+  }
+  nosql "orders" {
+    size = "16MiB"
+  }
+  queue "mail" {}
+  cache "banner" {
+    value = "hello"
+  }
+  secret "STRIPE" {
+    value = env("STRIPE")
+  }
+  realtime {
+    client_channels = ["chat"]
+  }
+}
+
+canvas {
+  site "/" {
+    dir = "site"
+  }
+}

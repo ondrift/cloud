@@ -36,6 +36,18 @@ Each is pinned by a test; read it before you change the rule.
   answered. An apply builds only what the slice does not run, is sent once, and is followed by
   reading its run; a lost answer is never sent again (`platformapply.go`). `TestPlatform*` hold it.
   The comparison and the deploy pipeline still in this package are used by no command.
+- **`drift file pull` never loses an edit unasked.** It writes the slice's newest version
+  over the Driftfile byte for byte, after a yes or `--yes` (`cmd/project/pull.go`), and each flow
+  file it names that the project lacks, from the flow the slice runs (`pullflows.go`). It changes no
+  other file that is there. Which version a local file is based on is recorded in
+  `~/.drift/driftfile-versions.json` by pull and by a successful apply, never in the project
+  (`baseversion.go`), and apply sends it as `base_version`. With it, a pull that would replace an
+  edit of the person's stops and names the block; without it every difference may be theirs.
+  Only `--discard-local`, or an answer to a question that names the loss, replaces an edit.
+  `TestPull_*` hold it.
+- **Two Driftfiles are compared by block without being evaluated** (`blockdiff.go`): a block is
+  named by the address the plan prints, and comments and layout are no change. The cases of
+  `cmd/project/testdata/blockdiff` are the contract; a comparison elsewhere holds a copy of them.
 - **The Driftfile is the whole declaration.** Nothing reads a function's trigger, gate or memory
   out of source comments. `cmd/atomic/common/parse.go` only finds the callable the manifest names.
 - **The schema in `testdata` is at least the format the CLI implements.** CI installs

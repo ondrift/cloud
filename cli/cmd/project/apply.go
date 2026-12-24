@@ -329,13 +329,23 @@ func runApply(o applyOptions) error {
 		}
 	}
 
+	if rec, ok := readBaseVersion(name, path); ok {
+		in.req.BaseVersion = rec.Version
+	}
 	run, err := in.send(parts, o.out)
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(o.out, "\n  Applying %s...\n", common.Highlight(name))
-	if err := follow(name, run, o.out); err != nil {
+	stored, err := follow(name, run, o.out)
+	if err != nil {
 		return err
+	}
+	// The file sent is now the slice's version, so the local file is based on it.
+	if stored > 0 {
+		if err := writeBaseVersion(name, path, stored, data); err != nil {
+			fmt.Fprintf(o.out, "  ! the version the Driftfile is based on could not be recorded: %v\n", err)
+		}
 	}
 	reportAddedDomains(domains, hadDomains, o.out)
 

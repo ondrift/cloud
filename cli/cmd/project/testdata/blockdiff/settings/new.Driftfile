@@ -1,0 +1,20 @@
+variable "size" {
+  default = "32MiB"
+}
+
+slice "store" {
+  labels = { team = "ops", cost = "a" }
+  limits {
+    timeout     = "60s"
+    queue_depth = 10
+    locks       = 2
+  }
+}
+
+environment "staging" {
+  slice = "shop-test"
+}
+
+hook "pre_deploy" {
+  run = "make build"
+}

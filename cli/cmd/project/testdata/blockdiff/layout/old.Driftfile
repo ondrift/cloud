@@ -1,0 +1,21 @@
+# The shop.
+slice "shop" {
+  labels = { team = "web", tier = "one" }
+}
+
+atomic {
+  backend "api" {
+    dir = "atomic"
+
+    function "GET /items" {
+      handler = "GetItems"
+      memory  = "32MiB"
+      env     = { A = "1", B = "2" }
+      secrets = ["KEY", "OTHER"]
+    }
+  }
+}
+
+edge {
+  links = ["billing", "mail"]
+}

@@ -460,6 +460,15 @@ type selectedEnv struct {
 	hasSlice    bool
 }
 
+// sliceName is the slice an environment of the slice base is applied to: an
+// environment is its own slice, the one it names, or `<slice>-<env>`.
+func (e *selectedEnv) sliceName(base string) string {
+	if e.hasSlice {
+		return e.slice
+	}
+	return deriveSliceName(base, e.name)
+}
+
 // readDriftfileEnv parses a Driftfile for one environment, or for the default
 // slice when env is "". The context needs the variables, and the variables are
 // themselves blocks, so they are read first on their own; an environment sets

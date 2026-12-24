@@ -1,0 +1,25 @@
+slice "shop" {}
+
+edge {
+  egress {
+    mode  = "allowlist"
+    hosts = ["api.stripe.com"]
+  }
+  domain "shop.example.com" {
+    wildcard = true
+  }
+  rate_limit = "200/s"
+  site_auth {
+    realm = "shop"
+    paths = ["*"]
+    user "ana" {
+      password = env("ANA")
+    }
+    user "bo" {
+      password = env("BO")
+    }
+  }
+  links = ["billing", "Mail"]
+  allow = []
+  hosts = { "admin.example.com" = "back-office" }
+}
