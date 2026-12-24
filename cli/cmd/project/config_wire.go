@@ -13,9 +13,8 @@ package project
 // reference, what a plan reports.
 //
 // The Driftfile declares the shape as well as what runs on it, and compile.go
-// builds its shape in this same type. `drift plan` diffs the two field by
-// field and posts the compiled one to the platform's price quote, which writes
-// nothing.
+// builds its shape in this same type. The platform compares the two (`drift
+// plan`), from the file it is sent.
 //
 // Field names match the platform's encoded shape exactly: parent fields live
 // under lowercase JSON keys, while leaf fields use the Go field names, because
@@ -36,11 +35,7 @@ type SliceConfig struct {
 
 	// Labels are the tenant's own, and they are READ here for the same reason
 	// everything else in this file is: to say what the slice currently carries,
-	// so the reconcile can tell whether the Driftfile differs from it.
-	//
-	// Writing them does not go through this type. labels.go sends a labels-only
-	// patch — a map with one key — rather than encoding a SliceConfig, which is
-	// what keeps this a mirror the CLI only ever decodes into. See the header.
+	// beside what a Driftfile declares.
 	Labels map[string]string `json:"labels"`
 }
 
@@ -181,30 +176,4 @@ func parseSizeBytes(s string) (int, error) {
 		}
 	}
 	return 0, fmt.Errorf("%q must end in KB, MB, or GB", s)
-}
-
-// parseTTLSeconds turns a `<int><s|m|h|d>` string into seconds.
-//
-// Used by the nosql deploy path, which passes it to the slice. The slice
-// enforces at second granularity — its maintenance sweep runs roughly every
-// 30s — which is why this is second-based rather than hour- or day-based.
-func parseTTLSeconds(s string) (int64, error) {
-	for _, suf := range []struct {
-		ext  string
-		secs int64
-	}{
-		{"s", 1},
-		{"m", 60},
-		{"h", 60 * 60},
-		{"d", 60 * 60 * 24},
-	} {
-		if strings.HasSuffix(s, suf.ext) {
-			n, err := strconv.ParseInt(strings.TrimSuffix(s, suf.ext), 10, 64)
-			if err != nil {
-				return 0, fmt.Errorf("%q is not an integer with s/m/h/d suffix", s)
-			}
-			return n * suf.secs, nil
-		}
-	}
-	return 0, fmt.Errorf("%q must end in s, m, h, or d", s)
 }

@@ -11,23 +11,13 @@
 // the file is committed, and a password in it would be too. The preflight
 // resolves every reference before anything deploys and refuses, naming the
 // variable and the user, when one is unset or empty. No value is ever printed.
-//
-// The route is `drift slice auth`'s: POST /ops/slice/auth replaces the whole
-// credential set, so "set exactly these users" is one write. The api bcrypts
-// each password and echoes back names only.
 package project
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
-	"net/http"
 	"os"
 	"path"
-	"sort"
 	"strings"
-
-	"github.com/ondrift/cloud/cli/common"
 )
 
 // siteAuthUser is one credential on the wire. Password is write-only: the
@@ -95,41 +85,6 @@ func normaliseSitePaths(paths []string) ([]string, error) {
 		out = append(out, norm)
 	}
 	return out, nil
-}
-
-// samePaths reports whether two gates cover the same paths, whatever order they
-// list them in. A live gate that lists none covers the whole site.
-func samePaths(a, b []string) bool {
-	a, b = append([]string(nil), sitePathsOrWhole(a)...), append([]string(nil), sitePathsOrWhole(b)...)
-	if len(a) != len(b) {
-		return false
-	}
-	sort.Strings(a)
-	sort.Strings(b)
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
-// describeSitePaths says what a gate covers, for a line a person reads.
-func describeSitePaths(paths []string) string {
-	paths = sitePathsOrWhole(paths)
-	if len(paths) == 1 && paths[0] == wholeSite {
-		return "the whole site"
-	}
-	return strings.Join(paths, ", ")
-}
-
-// sitePathsOrWhole is the paths a live gate covers: a gate set before paths
-// existed reports none, and covers the whole site.
-func sitePathsOrWhole(paths []string) []string {
-	if len(paths) == 0 {
-		return []string{wholeSite}
-	}
-	return paths
 }
 
 // siteAuthEntry is one declared user and the variable its password is read
@@ -227,95 +182,4 @@ func preflightEdgeSiteAuth(m *Manifest) error {
 	}
 	_, err := desiredSiteAuth(m)
 	return err
-}
-
-// applyEdgeSiteAuth sets the gate to exactly what `edge.site_auth` declares.
-// Absent, it does nothing.
-//
-// The live gate is read first only to say who the write shuts out; a failed
-// read costs that line and nothing else, because the write replaces the whole
-// set either way.
-func applyEdgeSiteAuth(m *Manifest) error {
-	if !m.Slice().Has("edge", "site_auth") {
-		return nil
-	}
-	cfg, err := desiredSiteAuth(m)
-	if err != nil {
-		return err
-	}
-	live, liveErr := fetchSiteAuth(m.Name())
-
-	body, err := json.Marshal(cfg)
-	if err != nil {
-		return fmt.Errorf("edge.site_auth: %w", err)
-	}
-	resp, err := common.DoRequestWithHeaders(http.MethodPost, common.APIBaseURL+"/ops/slice/auth",
-		bytes.NewReader(body), map[string]string{"Content-Type": "application/json", "X-Slice": m.Name()})
-	if err != nil {
-		return fmt.Errorf("edge.site_auth: %w", common.TransportError("set the site gate", err))
-	}
-	defer resp.Body.Close()
-	if _, err := common.CheckResponse(resp, "set the site gate"); err != nil {
-		return fmt.Errorf("edge.site_auth: %w", err)
-	}
-
-	names := make([]string, 0, len(cfg.Users))
-	for _, u := range cfg.Users {
-		names = append(names, u.Name)
-	}
-	fmt.Printf("  %s site gate set: %s can sign in; it covers %s\n", common.Check(), strings.Join(names, ", "),
-		describeSitePaths(cfg.Paths))
-	if liveErr == nil {
-		if removed := removedSiteAuthUsers(cfg, live); len(removed) > 0 {
-			fmt.Printf("    %s\n", common.Hint("removed: "+strings.Join(removed, ", ")))
-		}
-	}
-	return nil
-}
-
-// fetchSiteAuth reads slice's live gate: realm and user names, never a digest.
-func fetchSiteAuth(sliceName string) (siteAuthConfig, error) {
-	resp, err := common.DoRequestWithHeaders(http.MethodGet, common.APIBaseURL+"/ops/slice/auth", nil,
-		map[string]string{"X-Slice": sliceName})
-	if err != nil {
-		return siteAuthConfig{}, common.TransportError("read the site gate", err)
-	}
-	defer resp.Body.Close()
-	raw, err := common.CheckResponse(resp, "read the site gate")
-	if err != nil {
-		return siteAuthConfig{}, err
-	}
-	var cfg siteAuthConfig
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return siteAuthConfig{}, fmt.Errorf("Couldn't read the site gate: the platform sent a reply we couldn't read") //nolint:staticcheck // ST1005: user-facing copy.
-	}
-	return cfg, nil
-}
-
-// removedSiteAuthUsers is who the live gate lets in and the declared one does
-// not, sorted.
-func removedSiteAuthUsers(declared, live siteAuthConfig) []string {
-	if !live.Enabled {
-		return nil
-	}
-	keep := map[string]bool{}
-	for _, u := range declared.Users {
-		keep[u.Name] = true
-	}
-	var removed []string
-	for _, u := range live.Users {
-		if !keep[u.Name] {
-			removed = append(removed, u.Name)
-		}
-	}
-	sort.Strings(removed)
-	return removed
-}
-
-// realmOrNone renders an empty realm as something a reader can see.
-func realmOrNone(s string) string {
-	if s == "" {
-		return "(none)"
-	}
-	return s
 }

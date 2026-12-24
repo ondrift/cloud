@@ -86,8 +86,9 @@ func ZipFolder(folderPath string) (*bytes.Buffer, error) {
 		if err != nil {
 			return err
 		}
-		// Use relative path in zip archive
-		header.Name = relPath
+		// Use relative path in zip archive, with "/" between its parts on every
+		// system, as the format has it and as FolderDigest names them.
+		header.Name = filepath.ToSlash(relPath)
 
 		// For directories, just create the folder entry
 		if info.IsDir() {

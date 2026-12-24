@@ -1,0 +1,12 @@
+[
+  { "block": "allow 10.0.0.0/8", "change": "removed" },
+  { "block": "domain shop.example.com", "change": "changed" },
+  { "block": "edge.allow", "change": "added" },
+  { "block": "egress", "change": "changed" },
+  { "block": "host admin.example.com → admin", "change": "removed" },
+  { "block": "host admin.example.com → back-office", "change": "added" },
+  { "block": "limits.requests_per_minute", "change": "changed" },
+  { "block": "link mail", "change": "added" },
+  { "block": "site_auth bo", "change": "added" },
+  { "block": "site_auth paths", "change": "changed" }
+]

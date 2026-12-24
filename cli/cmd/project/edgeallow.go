@@ -1,19 +1,16 @@
 // edgeallow.go — `edge.allow`, the inbound CIDR allowlist.
 //
-// Present, the list is sent to `POST /ops/slice/edge/allow` and replaces the
-// slice's allowlist; an empty list clears it, so every address reaches the
-// slice. Absent, the slice keeps the allowlist it has.
+// Present, the list replaces the slice's allowlist when it is applied; an empty
+// list clears it, so every address reaches the slice. Absent, the slice keeps the
+// allowlist it has.
 //
-// Every entry is checked as a CIDR before anything deploys. A bare address is
+// Every entry is checked as a CIDR here, before the platform is asked anything. A bare address is
 // the commonest mistake, and is refused with the range that allows it alone.
 package project
 
 import (
 	"fmt"
 	"net"
-	"net/http"
-
-	"github.com/ondrift/cloud/cli/common"
 )
 
 // declaredAllow reads `edge.allow` and checks every entry is a CIDR. It returns
@@ -52,27 +49,6 @@ func preflightEdgeAllow(m *Manifest) error {
 	}
 	_, err := declaredAllow(m)
 	return err
-}
-
-// applyEdgeAllow replaces the slice's allowlist with the declared one. Absent,
-// it does nothing.
-func applyEdgeAllow(m *Manifest) error {
-	if !m.Slice().Has("edge", "allow") {
-		return nil
-	}
-	cidrs, err := declaredAllow(m)
-	if err != nil {
-		return err
-	}
-	if _, err := callSliceEdge(m, http.MethodPost, "allow", "set the inbound allowlist", map[string][]string{"cidrs": cidrs}); err != nil {
-		return fmt.Errorf("edge.allow: %w", err)
-	}
-	if len(cidrs) == 0 {
-		fmt.Printf("  %s inbound allowlist cleared: every address reaches the slice\n", common.Hint("·"))
-		return nil
-	}
-	fmt.Printf("  %s inbound allowlist: %d range%s\n", common.Check(), len(cidrs), pluralS(len(cidrs)))
-	return nil
 }
 
 // canonicalCIDRs writes each range as its network, so 203.0.113.7/24 and

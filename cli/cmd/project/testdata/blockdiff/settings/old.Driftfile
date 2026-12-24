@@ -1,0 +1,17 @@
+variable "size" {
+  default = "16MiB"
+}
+
+slice "shop" {
+  labels = { team = "web" }
+  limits {
+    timeout = "30s"
+    locks   = 2
+  }
+}
+
+environment "staging" {}
+
+hook "pre_deploy" {
+  run = "make"
+}

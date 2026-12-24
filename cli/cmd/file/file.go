@@ -30,18 +30,19 @@ import (
 // GetCmd returns the `drift file` command group: everything you do with a
 // Driftfile short of applying it.
 //
-// The offline verbs (lint, fmt, explain, resolve, new) and the one that measures
-// what it declares against its slice (benchmark) live together here. Applying
-// the file to its slice is `drift plan` and `drift apply`, at the top level,
-// because they are about the whole slice the file declares.
+// The offline verbs (lint, fmt, explain, resolve, new), the one that measures
+// what it declares against its slice (benchmark) and the one that brings it up to
+// the slice's newest version (pull) live together here. Applying the file to its
+// slice is `drift plan` and `drift apply`, at the top level, because they are
+// about the whole slice the file declares.
 //
 // `drift project` still resolves to this group, deprecated — see main.go.
 func GetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "file",
-		Short:   "Work on a Driftfile: lint, format and explain it, measure it",
-		Long:    "Everything a Driftfile does short of applying it: lint, format, explain, resolve and scaffold offline; benchmark it against its slice. `drift plan` and `drift apply` apply it.",
-		Example: "  drift file lint\n  drift file explain function\n  drift file benchmark",
+		Short:   "Work on a Driftfile: lint, format, explain, pull and measure it",
+		Long:    "Everything a Driftfile does short of applying it: lint, format, explain, resolve and scaffold offline; bring it up to the slice's newest version; benchmark it against its slice. `drift plan` and `drift apply` apply it.",
+		Example: "  drift file lint\n  drift file explain function\n  drift file pull\n  drift file benchmark",
 		GroupID: "project",
 	}
 	cmd.AddCommand(getLintCmd(), getExplainCmd(), getResolveCmd(), getFmtCmd(), getNewCmd())

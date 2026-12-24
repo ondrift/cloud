@@ -2,8 +2,6 @@ package project
 
 import (
 	"bytes"
-	"net/http"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -11,95 +9,6 @@ import (
 // What the slice holds and the file does not name is one list, the plan's, and
 // `drift apply` closes by printing it. These tests pin how each class is joined
 // to what the file declares, and the text of the report.
-
-// sqlListBody is a live inventory the SQL admin list can answer with.
-const sqlListBody = `[{"name":"orders","size_bytes":1},{"name":"ledger","size_bytes":2},{"name":"audit","size_bytes":3}]`
-
-// liveEverything answers each class's list endpoint with a set larger than any
-// test manifest names, so a reconcile that reports nothing has failed to join
-// rather than found nothing.
-func liveEverything(w http.ResponseWriter, r *http.Request) {
-	switch r.URL.Path {
-	case "/ops/backbone/sql/admin/list":
-		_, _ = w.Write([]byte(sqlListBody))
-	case "/ops/slice/domain":
-		if r.Method == http.MethodGet {
-			_, _ = w.Write([]byte(`[{"host":"shop.example.com","status":"live"},{"host":"admin.example.com","status":"live"}]`))
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{}`))
-	default:
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{}`))
-	}
-}
-
-// unnamedFor is the plan's list for the fxevm file, edited by edit, on the slice
-// that is the file and holds these domains, databases and sites (each a JSON
-// body of the platform's list).
-func unnamedFor(t *testing.T, edit func(string) string, domains, databases, sites string) unnamedResources {
-	t.Helper()
-	live, deployed := matchingSlice(t)
-	planStubWith(t, live, deployed, map[string]string{
-		"/ops/slice/domain":            domains,
-		"/ops/backbone/sql/admin/list": databases,
-		"/ops/canvas":                  sites,
-	})
-	return diffIn(t, edit).unnamed
-}
-
-// Each class is joined to the file the way the slice stores a name: a host and a
-// database lowercased, a site by its slug. A name the file declares in another
-// case is the name the slice holds, and calling it unnamed would be a lie. Each
-// list is sorted, so the section reads the same on every plan.
-func TestUnnamed_EachClassIsJoinedTheWayTheSliceStoresIt(t *testing.T) {
-	u := unnamedFor(t, withDomains(t, `  domain "Live.Example.com" {}`),
-		`[{"host":"live.example.com","status":"live"},{"host":"old.example.com","status":"live"},{"host":"admin.example.com","status":"live"}]`,
-		`[{"name":"chain","size_bytes":1},{"name":"Ledger","size_bytes":2},{"name":"audit","size_bytes":3}]`,
-		`{"deployed":true,"sites":[{"slug":"default","route":"/"},{"slug":"docs","route":"/docs"},{"slug":"blog","route":"/blog"}]}`)
-
-	for _, c := range []struct {
-		class     string
-		got, want []string
-	}{
-		{"sql database", u.Databases, []string{"audit", "ledger"}},
-		{"domain", u.Domains, []string{"admin.example.com", "old.example.com"}},
-		{"canvas site", u.CanvasSites, []string{"blog", "docs"}},
-	} {
-		if !slices.Equal(c.got, c.want) {
-			t.Errorf("the %ss the slice holds and the file does not name are %q, want %q", c.class, c.got, c.want)
-		}
-	}
-}
-
-// The control: a file that names everything the slice holds leaves nothing
-// unnamed. Without it every test above passes for a join that returns the whole
-// live set.
-func TestUnnamed_NothingIsUnnamedWhenTheFileNamesEverythingTheSliceHolds(t *testing.T) {
-	u := unnamedFor(t, withDomains(t, `  domain "live.example.com" {}`),
-		`[{"host":"live.example.com","status":"live"}]`,
-		`[{"name":"chain","size_bytes":1}]`,
-		`{"deployed":true,"sites":[{"slug":"default","route":"/"}]}`)
-
-	if !u.empty() {
-		t.Errorf("the file names everything the slice holds and the plan says %+v is unnamed", u)
-	}
-}
-
-// The registry arrives wrapped in {"deployed":..., "sites":[...]}. Decoding it as
-// a bare array yields an empty list and no error, which reads as "this slice
-// serves nothing". A file that declares no site leaves every live site unnamed.
-func TestUnnamed_AFileThatDeclaresNoSiteLeavesEverySiteUnnamed(t *testing.T) {
-	u := unnamedFor(t, func(s string) string {
-		return mustReplace(t, s, "canvas {\n  site \"/\" {\n    dir = \"canvas\"\n  }\n}\n", "")
-	}, noList, `[{"name":"chain","size_bytes":1}]`,
-		`{"deployed":true,"sites":[{"slug":"orphan","route":"/old"}]}`)
-
-	if !slices.Equal(u.CanvasSites, []string{"orphan"}) {
-		t.Errorf("a file that declares no site leaves every live site unnamed, got %q", u.CanvasSites)
-	}
-}
 
 // The report names each class, the resource, and the command that removes it,
 // the three things that turn "something is live" into an action.
@@ -132,6 +41,32 @@ func TestReportUnnamedResources_NothingUnnamedPrintsNothing(t *testing.T) {
 
 	if out.Len() != 0 {
 		t.Errorf("nothing is unnamed, so nothing must be printed, got %q", out.String())
+	}
+}
+
+// The plan's section names a database and a domain with what removes each. A site is
+// one of the plan's own lines, so it is not said twice, and alone prints nothing.
+func TestPrintHeld_LeavesOutWhatThePlanSaysInItsLines(t *testing.T) {
+	var out bytes.Buffer
+	unnamedResources{
+		Databases: []string{"ledger"}, Domains: []string{"admin.example.com"}, CanvasSites: []string{"blog"},
+	}.printHeld(&out)
+	for _, want := range []string{
+		"sql database ledger       remove it with: drift backbone sql drop ledger",
+		"domain admin.example.com  remove it with: drift slice domain remove admin.example.com",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the section lacks %q:\n%s", want, out.String())
+		}
+	}
+	if strings.Contains(out.String(), "blog") {
+		t.Errorf("the section names a site:\n%s", out.String())
+	}
+
+	out.Reset()
+	unnamedResources{CanvasSites: []string{"blog"}}.printHeld(&out)
+	if out.Len() != 0 {
+		t.Errorf("a site alone printed:\n%s", out.String())
 	}
 }
 

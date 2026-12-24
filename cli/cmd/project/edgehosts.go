@@ -1,10 +1,9 @@
 // edgehosts.go — `edge.hosts`, fronting: a host this slice owns, served by a
 // slice it links.
 //
-// Present, the list is sent to `POST /ops/slice/edge/hosts` and replaces the
-// hosts this slice fronts; an empty list clears them. Absent, the slice keeps
-// the ones it has. It runs after `edge.links` in the same apply, because a
-// fronted host names a slice this one must already link.
+// Present, the list replaces the hosts this slice fronts when it is applied; an
+// empty list clears them. Absent, the slice keeps the ones it has. What is checked
+// here is what needs no platform: that each entry says its host and its slice.
 //
 // Whether a host is a verified custom domain of this slice, and whether the
 // slice it names is linked, is the server's to decide. Its refusal names the
@@ -13,10 +12,7 @@ package project
 
 import (
 	"fmt"
-	"net/http"
 	"strings"
-
-	"github.com/ondrift/cloud/cli/common"
 )
 
 // frontedHost is one `edge.hosts` entry, in the shape the route takes.
@@ -57,37 +53,4 @@ func preflightEdgeHosts(m *Manifest) error {
 	}
 	_, err := declaredHosts(m)
 	return err
-}
-
-// applyEdgeHosts replaces the hosts this slice fronts with the declared ones.
-// Absent, it does nothing.
-func applyEdgeHosts(m *Manifest) error {
-	if !m.Slice().Has("edge", "hosts") {
-		return nil
-	}
-	hosts, err := declaredHosts(m)
-	if err != nil {
-		return err
-	}
-	if _, err := callSliceEdge(m, http.MethodPost, "hosts", "set the fronted hosts", map[string][]frontedHost{"hosts": hosts}); err != nil {
-		return fmt.Errorf("edge.hosts: %w", err)
-	}
-	if len(hosts) == 0 {
-		fmt.Printf("  %s fronted hosts cleared\n", common.Hint("·"))
-		return nil
-	}
-	for _, h := range hosts {
-		fmt.Printf("  %s fronted host: %s\n", common.Check(), h)
-	}
-	return nil
-}
-
-// hostLines renders each entry as `host → slice`, the form the plan compares.
-func hostLines(hosts []frontedHost) []string {
-	out := make([]string, 0, len(hosts))
-	for _, h := range hosts {
-		h.Host = strings.ToLower(h.Host)
-		out = append(out, h.String())
-	}
-	return out
 }

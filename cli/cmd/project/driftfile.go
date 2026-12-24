@@ -460,6 +460,15 @@ type selectedEnv struct {
 	hasSlice    bool
 }
 
+// sliceName is the slice an environment of the slice base is applied to: an
+// environment is its own slice, the one it names, or `<slice>-<env>`.
+func (e *selectedEnv) sliceName(base string) string {
+	if e.hasSlice {
+		return e.slice
+	}
+	return deriveSliceName(base, e.name)
+}
+
 // readDriftfileEnv parses a Driftfile for one environment, or for the default
 // slice when env is "". The context needs the variables, and the variables are
 // themselves blocks, so they are read first on their own; an environment sets
@@ -612,6 +621,17 @@ type dfEval struct {
 	diags hcl.Diagnostics
 	// env is the environment the file is read for; nil for the default slice.
 	env *selectedEnv
+	// envRead is each variable's name the file reads, and fileRead each path its
+	// file() calls read: what the platform needs to read the file as this does.
+	envRead, fileRead map[string]bool
+}
+
+// noteRead adds name to set, which may not exist yet.
+func noteRead(set *map[string]bool, name string) {
+	if *set == nil {
+		*set = map[string]bool{}
+	}
+	(*set)[name] = true
 }
 
 func (e *dfEval) errorf(rng hcl.Range, summary, format string, args ...any) {
@@ -750,6 +770,7 @@ func (e *dfEval) envReference(expr hcl.Expression, what string) (string, bool) {
 			"%s: %q is not an environment variable name.", what, name)
 		return "", false
 	}
+	noteRead(&e.envRead, name)
 	return name, true
 }
 
@@ -765,6 +786,7 @@ func (e *dfEval) functions() map[string]function.Function {
 			Type:   function.StaticReturnType(cty.String),
 			Impl: func(args []cty.Value, _ cty.Type) (cty.Value, error) {
 				name := args[0].AsString()
+				noteRead(&e.envRead, name)
 				v, ok := os.LookupEnv(name)
 				if !ok {
 					return cty.NilVal, fmt.Errorf("environment variable %s is not set (set it in the terminal, with --var %s=..., or in a .env file beside the Driftfile)", name, name)
@@ -778,6 +800,7 @@ func (e *dfEval) functions() map[string]function.Function {
 			Type:   function.StaticReturnType(cty.String),
 			Impl: func(args []cty.Value, _ cty.Type) (cty.Value, error) {
 				p := args[0].AsString()
+				noteRead(&e.fileRead, p)
 				if !filepath.IsAbs(p) {
 					p = filepath.Join(e.dir, p)
 				}

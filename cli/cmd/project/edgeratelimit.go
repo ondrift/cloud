@@ -1,5 +1,4 @@
-// edgeratelimit.go — `edge.rate_limit`, the slice's requests per minute, and
-// the one request every `edge` key sends.
+// edgeratelimit.go — `edge.rate_limit`, the slice's requests per minute.
 //
 // The file writes a rate as `N/s`, `N/min` or `N/h`; the slice holds a whole
 // number of requests per minute, so the compiler converts the rate here and
@@ -10,15 +9,10 @@
 package project
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
-	"io"
 	"math"
 	"regexp"
 	"strconv"
-
-	"github.com/ondrift/cloud/cli/common"
 )
 
 // rateLimitShape is the written form: a whole count over one window.
@@ -64,30 +58,4 @@ func rateLimitRPM(declared any) (int, error) {
 			"the smallest you can write is \"1/min\" (or \"60/h\")", raw)
 	}
 	return rpm, nil
-}
-
-// callSliceEdge sends one request to `/ops/slice/edge/<route>` and returns the
-// reply body, or the server's refusal.
-//
-// The slice is named on the request rather than taken from the session's
-// active slice: `drift plan` reads before the apply makes this file's slice the
-// active one, and would otherwise compare against whichever slice this machine
-// last used.
-func callSliceEdge(m *Manifest, method, route, op string, payload any) ([]byte, error) {
-	headers := map[string]string{"X-Slice": m.Name()}
-	var body io.Reader
-	if payload != nil {
-		raw, err := json.Marshal(payload)
-		if err != nil {
-			return nil, err
-		}
-		body = bytes.NewReader(raw)
-		headers["Content-Type"] = "application/json"
-	}
-	resp, err := common.DoRequestWithHeaders(method, common.APIBaseURL+"/ops/slice/edge/"+route, body, headers)
-	if err != nil {
-		return nil, common.TransportError(op, err)
-	}
-	defer resp.Body.Close()
-	return common.CheckResponse(resp, op)
 }

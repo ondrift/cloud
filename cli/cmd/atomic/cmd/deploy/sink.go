@@ -62,6 +62,17 @@ type SlotSink func(FuncArtifact) error
 
 var slotSink SlotSink = operatorSink
 
+// Capture runs build with every function it ships handed to keep instead of the
+// platform, for a caller that sends the built code itself. keep is called from the
+// build's own goroutines, and the artifact's files are removed once it returns, so
+// it reads what it needs before it does. One Capture runs at a time.
+func Capture(keep SlotSink, build func() error) error {
+	previous := slotSink
+	slotSink = keep
+	defer func() { slotSink = previous }()
+	return build()
+}
+
 // sendSourceToOperator is the build paths' single exit, through the active sink.
 // It takes the artifact it was already constructing. It used to take eleven
 // consecutive parameters, nine of them strings, and the wrapper facts would have

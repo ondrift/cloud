@@ -92,6 +92,11 @@ type Compiled struct {
 	// Addresses maps each booking key to the address the plan prints it under
 	// ("post:rpc" → "function POST /rpc").
 	Addresses map[string]string
+	// EnvReads is the name of each variable the file reads, a write-only value's
+	// among them, and FileReads each file its file() calls read, by its path as
+	// written. Both are sorted, and hold names and no values.
+	EnvReads  []string
+	FileReads []string
 }
 
 // WriteOnlyRef is one value the platform stores and never returns.
@@ -195,18 +200,8 @@ func CompileDriftfileEnv(path, env string) (*Compiled, error) {
 		return nil, err
 	}
 	c.out.Manifest = m
+	c.out.EnvReads, c.out.FileReads = sortedNames(ev.envRead), sortedNames(ev.fileRead)
 	return c.out, nil
-}
-
-// Use chooses which shape the file is applied as. A file that does not fit the
-// free grant cannot be chosen free.
-func (c *Compiled) Use(free bool) {
-	c.Free = free && c.FitsFree
-	if c.Free {
-		c.Shape = c.FreeShape
-	} else {
-		c.Shape = c.PricedShape
-	}
 }
 
 func (c *compiler) at(ptr string, rng hcl.Range, what string) {
@@ -246,12 +241,10 @@ func (c *compiler) compileSlice(f *dfFile) {
 	s := f.Slice[0]
 	name, nameRange := s.Name, s.NameRange
 	if e := c.ev.env; e != nil {
-		// An environment is its own slice: the one it names, or
-		// `<slice>-<env>`.
 		c.out.Environment = e.name
-		name = deriveSliceName(s.Name, e.name)
+		name = e.sliceName(s.Name)
 		if e.hasSlice {
-			name, nameRange = e.slice, e.sliceRange
+			nameRange = e.sliceRange
 		}
 		if re := NamePattern(); re != nil && !re.MatchString(name) {
 			c.ev.errorf(nameRange, "Not a slice name", "environment %q is applied to slice %q, which is not a slice name.", e.name, name)

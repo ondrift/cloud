@@ -183,13 +183,6 @@ func readNoSQLPages(collection, field, value, after string, maxDocs int) (docs [
 	}
 }
 
-// ReadNoSQLCollection reads up to maxDocs documents of a collection, in key order,
-// as many pages of at most 1000 as that takes, and says whether the collection
-// holds more. It is a read: nothing is written.
-func ReadNoSQLCollection(collection string, maxDocs int) (docs []json.RawMessage, more bool, err error) {
-	return readNoSQLPages(collection, "", "", "", maxDocs)
-}
-
 // storageKeyOf reads the `_key` a page's last document carries — the position the
 // next page resumes from.
 func storageKeyOf(doc json.RawMessage) string {

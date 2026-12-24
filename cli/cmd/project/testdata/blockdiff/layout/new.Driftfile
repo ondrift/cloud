@@ -1,0 +1,30 @@
+slice "shop" {
+  labels = {
+    team = "web" // who to ask
+    tier = "one"
+  }
+}
+atomic {
+    backend "api" {
+        dir = "atomic"
+        function "GET /items" {
+            /* the list */
+            memory = "32MiB"
+            handler = "GetItems"
+            env = {
+                A = "1"   # first
+                B = "2"
+            }
+            secrets = [
+                "KEY",
+                "OTHER",
+            ]
+        }
+    }
+}
+edge {
+  links = [
+    "billing",
+    "mail",
+  ]
+}

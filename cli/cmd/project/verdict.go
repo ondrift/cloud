@@ -13,8 +13,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"slices"
-	"strings"
 
 	"github.com/ondrift/cloud/cli/common"
 )
@@ -123,74 +121,9 @@ func PlanVerdict(o PlanOptions, out io.Writer) (Verdict, error) {
 		}
 	}()
 
-	p, _, err := readPlan(o, out, out)
+	_, a, err := readPlan(o, out, out)
 	if err != nil {
 		return Verdict{}, err
 	}
-	return p.verdict(p.diff()), nil
-}
-
-// verdict is the conclusion of the plan whose diff is d.
-func (p *planState) verdict(d *planDiff) Verdict {
-	v := Verdict{State: VerdictMatch, Unread: d.unreadLines(), Attention: slices.Clone(d.attention)}
-	for _, l := range d.lines {
-		if l.mark != " " {
-			v.Changes = append(v.Changes, l.mark+" "+l.address+"  "+l.detail)
-		}
-	}
-	switch {
-	case p.live == nil:
-		v.State = VerdictCreate
-	case d.changed:
-		v.State = VerdictDiffers
-	case len(d.unreadFacts) > 0:
-		v.State = VerdictUnread
-	}
-	return v
-}
-
-// unreadLines is one line for each fact the plan could not read: what it is, the
-// addresses it was read for, and why, on one line. The same fact with the same
-// cause at several addresses is one line; a fact that sits at an address of its
-// own name says it once.
-func (d *planDiff) unreadLines() []string {
-	type fact struct {
-		what, reason string
-		addresses    []string
-	}
-	var facts []*fact
-	for _, f := range d.unreadFacts {
-		reason := ""
-		if f.err != nil {
-			reason, _, _ = strings.Cut(f.err.Error(), "\n")
-		}
-		var g *fact
-		for _, x := range facts {
-			if x.what == f.what && x.reason == reason {
-				g = x
-				break
-			}
-		}
-		if g == nil {
-			g = &fact{what: f.what, reason: reason}
-			facts = append(facts, g)
-		}
-		if !slices.Contains(g.addresses, f.address) {
-			g.addresses = append(g.addresses, f.address)
-		}
-	}
-
-	lines := make([]string, 0, len(facts))
-	for _, g := range facts {
-		subject := g.what
-		if len(g.addresses) != 1 || g.addresses[0] != g.what {
-			subject = strings.Join(g.addresses, ", ") + ": " + g.what
-		}
-		line := subject + " could not be read"
-		if g.reason != "" {
-			line += " (" + g.reason + ")"
-		}
-		lines = append(lines, line)
-	}
-	return lines
+	return a.verdict(), nil
 }

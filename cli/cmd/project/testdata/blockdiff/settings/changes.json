@@ -1,0 +1,10 @@
+[
+  { "block": "environment staging", "change": "changed" },
+  { "block": "hook pre_deploy", "change": "changed" },
+  { "block": "label cost", "change": "added" },
+  { "block": "label team", "change": "changed" },
+  { "block": "limits.queue_depth", "change": "added" },
+  { "block": "limits.timeout", "change": "changed" },
+  { "block": "slice", "change": "changed" },
+  { "block": "variable size", "change": "changed" }
+]

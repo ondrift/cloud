@@ -49,12 +49,6 @@ func style(escape, s string) string {
 	return escape + s + reset
 }
 
-// AtomicHeader styles the "Atomic" section header.
-func AtomicHeader() string { return style(atomic, "Atomic") }
-
-// BackboneHeader styles the "Backbone" section header.
-func BackboneHeader() string { return style(bone, "Backbone") }
-
 // CanvasHeader styles the "Canvas" section header.
 func CanvasHeader() string { return style(canvas, "Canvas") }
 

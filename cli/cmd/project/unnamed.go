@@ -1,22 +1,18 @@
 // unnamed.go — what the slice holds that this Driftfile does not name.
 //
-// The mirror of references.go. That file refuses a manifest naming a resource
-// the slice does not have; this one lists a resource the slice has and the
-// manifest does not name. A renamed `sql` block or a dropped `domain` block leaves
-// the live resource in place — nothing on the apply path removes one — so
-// without this it is invisible from the terminal that stopped naming it.
+// A renamed `sql` block or a dropped `domain` block leaves the live resource in
+// place, since no apply removes one, so without this it is invisible from the
+// terminal that stopped naming it.
 //
-// THE PLAN'S LIST IS THE ONLY LIST. planState.unnamed joins the reads the plan
-// made (the slice's domains, SQL databases and sites) to what the file declares,
-// once. `drift plan` prints the databases and domains of it under "Held, not in
-// the file", and `drift apply` closes with the same list through
-// reportUnnamedResources, so the person sees it before the slice changes and
-// after. Nothing else compares the file with what the slice holds.
+// THE PLAN'S LIST IS THE ONLY LIST. The platform joins what the slice holds (its
+// domains, SQL databases and sites) to what the file declares, once. `drift plan`
+// prints the databases and domains of it under "Held, not in the file", and `drift
+// apply` closes with the same list through reportUnnamedResources, so the person
+// sees it before the slice changes and after.
 //
-// IT REPORTS. It does not refuse and it does not delete, for the same reason
-// ReportOrphanedFunctions does not: nothing records which project owns a
-// resource, so two Driftfiles can legitimately share one slice, and a reconcile
-// that cannot tell "not mine" from "deleted" must do neither.
+// IT REPORTS. It does not refuse and it does not delete: nothing records which
+// project owns a resource, so two Driftfiles can legitimately share one slice,
+// and an apply that cannot tell "not mine" from "deleted" must do neither.
 package project
 
 import (
@@ -24,16 +20,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"sort"
-	"strings"
 
 	"github.com/ondrift/cloud/cli/common"
 )
 
 // unnamedResources is what is live on the slice and unnamed by the manifest,
-// one list per class, each sorted. The rule that joins a declaration to a live
-// name differs per class: a host and a database match lowercased, a site by its
-// slug. planState.unnamed owns the three joins.
+// one list per class, each sorted.
 type unnamedResources struct {
 	Databases   []string
 	Domains     []string
@@ -95,83 +87,6 @@ func (u unnamedResources) printHeld(out io.Writer) {
 	fmt.Fprintln(out)
 }
 
-// unnamed is what the slice holds that the file does not name, joined from the
-// reads the plan made: every domain, every SQL database and every site the slice
-// has, whether or not the file declares one. It is the one place the join is made.
-// A slice that does not exist yet holds nothing.
-//
-// A list the plan could not read is unread in the verdict and is no list: the
-// plan does not say that nothing is held on the strength of a read that failed.
-// A list that a comparison of the plan's own lines asked for is recorded by that
-// comparison, once.
-//
-// A database the plan itself removes is not held: the slice's shape has it, the
-// file's does not, and its own "-" line says so.
-func (p *planState) unnamed(d *planDiff) unnamedResources {
-	var u unnamedResources
-	if p.live == nil {
-		return u
-	}
-	m := p.c.Manifest
-
-	if p.sqlErr != nil {
-		d.noteUnread("sql databases", "sql databases", p.sqlErr)
-	} else {
-		accounted := map[string]bool{}
-		for _, name := range entryNames(m, "name", "backbone", "sql") {
-			accounted[strings.ToLower(name)] = true
-		}
-		for name := range p.live.Config.Backbone.SQL.Databases {
-			if _, inFile := p.c.Shape.Backbone.SQL.Databases[name]; !inFile {
-				accounted[strings.ToLower(strings.TrimSpace(name))] = true
-			}
-		}
-		names := make([]string, 0, len(p.sql))
-		for _, db := range p.sql {
-			names = append(names, strings.ToLower(strings.TrimSpace(db.Name)))
-		}
-		u.Databases = unnamedIn(names, accounted)
-	}
-
-	if p.domainsErr != nil {
-		if !d.hasUnread("domain") {
-			d.noteUnread("domain", "domain", p.domainsErr)
-		}
-	} else {
-		declared := map[string]bool{}
-		for _, w := range declaredDomains(m) {
-			declared[w.Host] = true
-		}
-		hosts := make([]string, 0, len(p.domains))
-		for _, l := range p.domains {
-			hosts = append(hosts, strings.ToLower(strings.TrimSpace(l.Host)))
-		}
-		u.Domains = unnamedIn(hosts, declared)
-	}
-
-	// A file whose sites cannot be resolved has no list to join with, and says so
-	// in the note diffSites gives it; apply refuses such a file before it reads
-	// the slice.
-	declaredSites, serr := canvasSites(m)
-	switch {
-	case p.sitesErr != nil:
-		if !d.hasUnread("sites") {
-			d.noteUnread("sites", "sites", p.sitesErr)
-		}
-	case serr == nil:
-		declared := make(map[string]bool, len(declaredSites))
-		for _, s := range declaredSites {
-			declared[s.Slug] = true
-		}
-		slugs := make([]string, 0, len(p.sites))
-		for _, s := range p.sites {
-			slugs = append(slugs, s.Slug)
-		}
-		u.CanvasSites = unnamedIn(slugs, declared)
-	}
-	return u
-}
-
 // liveCanvasSite is one entry of the slice's canvas registry. Digest is the
 // common.FolderDigest the site was deployed with; it is empty when the platform
 // does not list one (an older platform) or the site was deployed without one.
@@ -201,23 +116,6 @@ func fetchLiveCanvasSites() ([]liveCanvasSite, error) {
 		return nil, err
 	}
 	return out.Sites, nil
-}
-
-// unnamedIn reports the live names absent from declared, sorted and deduplicated
-// so the list reads the same on every plan. The caller normalises both sides to
-// the spelling its class stores.
-func unnamedIn(live []string, declared map[string]bool) []string {
-	var out []string
-	seen := map[string]bool{}
-	for _, name := range live {
-		if name == "" || declared[name] || seen[name] {
-			continue
-		}
-		seen[name] = true
-		out = append(out, name)
-	}
-	sort.Strings(out)
-	return out
 }
 
 // reportUnnamedResources prints one section naming every live resource the
