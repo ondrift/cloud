@@ -11,7 +11,6 @@ import (
 
 	atomic_cmd "github.com/ondrift/cloud/cli/cmd/atomic/cmd/deploy"
 	"github.com/ondrift/cloud/cli/cmd/project"
-	"github.com/ondrift/cloud/cli/cmd/slice"
 	"github.com/ondrift/cloud/cli/common"
 )
 
@@ -43,8 +42,6 @@ func (p *canonicalPlatform) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			status, body = http.StatusOK, `[{"name":"demo","tier":"hacker","monthly_cost_cents":0}]`
 		}
-	case "POST /ops/slice":
-		status, body = http.StatusCreated, `{"name":"demo"}`
 	case "DELETE /ops/slice", "DELETE /ops/atomic":
 		if named {
 			status, body = http.StatusNoContent, ``
@@ -53,8 +50,6 @@ func (p *canonicalPlatform) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case "GET /ops/slice/snapshot":
 		status, body = http.StatusOK, `[]`
-	case "GET /ops/slice/status":
-		status, body = http.StatusOK, `{"ready":true,"components":[]}`
 	case "GET /ops/atomic":
 		status, body = http.StatusOK, `[{"function_name":"hello","method":"get","digest":"abc","route":"hello"}]`
 	}
@@ -163,13 +158,6 @@ func TestCommandsReachAPlatformThatServesOnlyTheCanonicalRoutes(t *testing.T) {
 			name: "drift atomic list",
 			run:  func(t *testing.T) error { return runDrift("atomic", "list") },
 			want: []string{"GET /ops/atomic"},
-		},
-		{
-			name: "creating a slice",
-			run: func(t *testing.T) error {
-				return slice.CreateWithShape("demo", map[string]any{}, true)
-			},
-			want: []string{"GET /ops/slice/status", "POST /ops/slice"},
 		},
 		{
 			name: "reading a slice's record",

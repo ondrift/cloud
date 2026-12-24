@@ -3,7 +3,6 @@ package project
 import (
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"testing"
 
@@ -258,27 +257,5 @@ func TestBackends_AWorkerInANonGoBackendIsRefused(t *testing.T) {
 	if berr == nil || !strings.Contains(berr.Error(), `backend "evm"`) ||
 		!strings.Contains(berr.Error(), "a Worker runs Go in this release") {
 		t.Errorf("a Worker in a node backend must be refused naming the backend, got %v", berr)
-	}
-}
-
-// The backends' slots are what every downstream reader counts: the reference
-// check, the schedule registry and the slot count see every backend's entries.
-func TestBackends_DownstreamReadersSeeEverySlot(t *testing.T) {
-	doc := strings.Replace(nestedDriftfile, "    handler  = \"GetBench\"\n",
-		"    handler  = \"GetBench\"\n    cron     = \"*/5 * * * *\"\n", 1)
-	m, err := ParseDriftfile(backendProject(t, doc))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n, _ := CountAtomicFunctions(m); n != 4 {
-		t.Errorf("CountAtomicFunctions = %d, want 4", n)
-	}
-	if n, _ := CountScheduledFunctions(m); n != 1 {
-		t.Errorf("CountScheduledFunctions = %d, want 1", n)
-	}
-	named := namedFunctions(m)
-	sort.Strings(named)
-	if strings.Join(named, ",") != "get:bench,post:admin/reset,post:rpc,worker:sequencer" {
-		t.Errorf("namedFunctions = %v", named)
 	}
 }

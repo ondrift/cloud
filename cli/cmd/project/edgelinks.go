@@ -1,27 +1,17 @@
 // edgelinks.go — `edge.links`, the slices of the same owner this slice may
 // call or front.
 //
-// Present, the key is the whole truth: apply adds every declared link the
+// Present, the key is the whole truth: an apply adds every declared link the
 // slice does not hold and removes every live link the file does not name, and
 // `drift plan` shows both. Absent, the live links are left exactly as they are.
 // An empty list is a declaration — no links — and removes them all.
 //
-// The calls are `drift slice link`'s, exported from cmd/slice, so the command
-// and the Driftfile cannot speak two dialects of one route. Whether a target
-// is a slice of the same owner is the platform's to decide; its refusal is
-// surfaced as it arrives.
-//
-// deploy.go runs this before `edge.hosts`, because a fronted host names a
-// slice this one must already link.
+// Whether a target is a slice of the same owner is the platform's to decide.
 package project
 
 import (
 	"fmt"
-	"sort"
 	"strings"
-
-	"github.com/ondrift/cloud/cli/cmd/slice"
-	"github.com/ondrift/cloud/cli/common"
 )
 
 // declaredLinks is `edge.links` in the platform's spelling (lowercased,
@@ -40,31 +30,6 @@ func declaredLinks(m *Manifest) []string {
 	return out
 }
 
-// linkChanges splits the declared and live sets into what an apply adds, what
-// it removes, and what it leaves.
-func linkChanges(declared []string, live []slice.Link) (add, remove, keep []string) {
-	liveSet := map[string]bool{}
-	for _, l := range live {
-		liveSet[strings.ToLower(strings.TrimSpace(l.Target))] = true
-	}
-	declaredSet := map[string]bool{}
-	for _, d := range declared {
-		declaredSet[d] = true
-		if liveSet[d] {
-			keep = append(keep, d)
-		} else {
-			add = append(add, d)
-		}
-	}
-	for name := range liveSet {
-		if !declaredSet[name] {
-			remove = append(remove, name)
-		}
-	}
-	sort.Strings(remove)
-	return add, remove, keep
-}
-
 // preflightEdgeLinks runs before the first deploy step. The one refusal it can
 // make without the platform is a link to the slice itself.
 func preflightEdgeLinks(m *Manifest) error {
@@ -75,35 +40,6 @@ func preflightEdgeLinks(m *Manifest) error {
 		if name == strings.ToLower(m.Name()) {
 			return fmt.Errorf("edge.links names %q, the slice this file is applied to; a slice cannot link to itself", name)
 		}
-	}
-	return nil
-}
-
-// applyEdgeLinks reconciles `edge.links`. Absent, it does nothing, and the
-// live links are left alone.
-//
-// Adds come before removals, so a link the file keeps is never down between
-// the two, and the first refusal stops the run with the platform's reason.
-func applyEdgeLinks(m *Manifest) error {
-	if !m.Slice().Has("edge", "links") {
-		return nil
-	}
-	live, err := slice.ListLinks(m.Name())
-	if err != nil {
-		return fmt.Errorf("edge.links: %w", err)
-	}
-	add, remove, _ := linkChanges(declaredLinks(m), live)
-	for _, name := range add {
-		if _, err := slice.AddLink(m.Name(), name); err != nil {
-			return fmt.Errorf("edge.links: %w", err)
-		}
-		fmt.Printf("  %s linked → %s\n", common.Check(), name)
-	}
-	for _, name := range remove {
-		if err := slice.RemoveLink(m.Name(), name); err != nil {
-			return fmt.Errorf("edge.links: %w", err)
-		}
-		fmt.Printf("  %s unlinked → %s %s\n", common.Check(), name, common.Hint("(not in edge.links)"))
 	}
 	return nil
 }

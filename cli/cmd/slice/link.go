@@ -1,5 +1,4 @@
-// link.go — `drift slice link list`, and the client calls `drift apply` makes to
-// reconcile a Driftfile's `links`.
+// link.go — `drift slice link list`.
 //
 // Slice-to-slice linking: grant the ACTIVE slice permission to call another of
 // your slices (e.g. an app slice → your own observability slice). The operator
@@ -16,16 +15,14 @@
 // "same Drift Team" when Teams land — the CLI surface won't change.
 //
 // `links` in the Driftfile's edge block is the only way to change them: `drift
-// apply` adds the links it names and removes the ones it does not, through the
-// calls exported here. `drift slice link list` shows what is live.
+// apply` adds the links it names and removes the ones it does not. `drift slice
+// link list` shows what is live.
 package slice
 
 import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
-	"strings"
 
 	"github.com/ondrift/cloud/cli/common"
 
@@ -52,40 +49,8 @@ func sliceHeaders(sliceName string, extra map[string]string) map[string]string {
 	return h
 }
 
-// normaliseLinkTarget is the one spelling of a target: the platform stores and
-// compares names lowercased.
-func normaliseLinkTarget(target string) string {
-	return strings.ToLower(strings.TrimSpace(target))
-}
-
-// AddLink links sliceName to target. A target that is not a slice of the same
-// owner is refused by the platform, and its message is the returned error.
-func AddLink(sliceName, target string) (Link, error) {
-	target = normaliseLinkTarget(target)
-	op := fmt.Sprintf("link to %q", target)
-	body, err := json.Marshal(map[string]string{"target": target})
-	if err != nil {
-		return Link{}, fmt.Errorf("Couldn't %s: %w", op, err) //nolint:staticcheck // ST1005: user-facing copy.
-	}
-	resp, err := common.DoRequestWithHeaders(http.MethodPost,
-		common.APIBaseURL+"/ops/slice/link", strings.NewReader(string(body)),
-		sliceHeaders(sliceName, map[string]string{"Content-Type": "application/json"}))
-	if err != nil {
-		return Link{}, common.TransportError(op, err)
-	}
-	defer resp.Body.Close()
-	respBody, err := common.CheckResponse(resp, op)
-	if err != nil {
-		return Link{}, err
-	}
-	l := Link{Target: target}
-	_ = json.Unmarshal(respBody, &l)
-	return l, nil
-}
-
 // ListLinks returns the slices sliceName is linked to. A reply that cannot be
-// read is an error rather than an empty list: a reconcile reading it as "no
-// links" would add every declared one again and remove none.
+// read is an error rather than an empty list, which would say there are none.
 func ListLinks(sliceName string) ([]Link, error) {
 	resp, err := common.DoRequestWithHeaders(http.MethodGet,
 		common.APIBaseURL+"/ops/slice/link", nil, sliceHeaders(sliceName, nil))
@@ -102,20 +67,6 @@ func ListLinks(sliceName string) ([]Link, error) {
 		return nil, fmt.Errorf("Couldn't list links: the platform sent a reply we couldn't read") //nolint:staticcheck // ST1005: user-facing copy.
 	}
 	return links, nil
-}
-
-// RemoveLink removes sliceName's link to target.
-func RemoveLink(sliceName, target string) error {
-	target = normaliseLinkTarget(target)
-	op := fmt.Sprintf("remove the link to %q", target)
-	u := common.APIBaseURL + "/ops/slice/link?target=" + url.QueryEscape(target)
-	resp, err := common.DoRequestWithHeaders(http.MethodDelete, u, nil, sliceHeaders(sliceName, nil))
-	if err != nil {
-		return common.TransportError(op, err)
-	}
-	defer resp.Body.Close()
-	_, err = common.CheckResponse(resp, op)
-	return err
 }
 
 func getLinkCmd() *cobra.Command {

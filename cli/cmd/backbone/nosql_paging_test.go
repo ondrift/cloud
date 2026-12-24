@@ -205,7 +205,7 @@ func collectionOf(t *testing.T, n int) *[]int {
 // A bounded read stops at the bound and says whether the collection goes on. The
 // one document it asks for to know is not returned, and a collection of exactly
 // the bound is not taken for a larger one.
-func TestReadNoSQLCollectionStopsAtTheBoundAndSaysWhetherThereIsMore(t *testing.T) {
+func TestReadNoSQLPagesStopsAtTheBoundAndSaysWhetherThereIsMore(t *testing.T) {
 	for _, c := range []struct {
 		name     string
 		size     int
@@ -223,7 +223,7 @@ func TestReadNoSQLCollectionStopsAtTheBoundAndSaysWhetherThereIsMore(t *testing.
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			limits := collectionOf(t, c.size)
-			docs, more, err := ReadNoSQLCollection("ops", c.bound)
+			docs, more, err := readNoSQLPages("ops", "", "", "", c.bound)
 			if err != nil {
 				t.Fatalf("read: %v", err)
 			}
@@ -238,15 +238,15 @@ func TestReadNoSQLCollectionStopsAtTheBoundAndSaysWhetherThereIsMore(t *testing.
 }
 
 // A read that fails is an error and no documents: a half-read collection is not
-// something to compare with.
-func TestReadNoSQLCollectionReturnsNothingFromAFailedRead(t *testing.T) {
+// the collection.
+func TestReadNoSQLPagesReturnsNothingFromAFailedRead(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	t.Cleanup(srv.Close)
 	seedSession(t, srv)
 
-	docs, more, err := ReadNoSQLCollection("ops", 2000)
+	docs, more, err := readNoSQLPages("ops", "", "", "", 2000)
 	if err == nil || docs != nil || more {
 		t.Errorf("a failed read returned %d documents, more=%v and the error %v", len(docs), more, err)
 	}

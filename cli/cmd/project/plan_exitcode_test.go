@@ -2,26 +2,9 @@ package project
 
 import (
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 )
-
-// The plan file is written before the status is returned: a script that asks for
-// both gets the file whatever the plan found.
-func TestPlan_ExitCodeStillWritesThePlanFile(t *testing.T) {
-	planStub(t, fxevmLive, `[]`)
-	out, err := planIn(t, nil, "--exit-code", "--out", "plan.json")
-	if got := exitStatusOf(err); got != 2 {
-		t.Errorf("a plan of a slice that differs exits %d with --exit-code and --out, want 2 (error: %v)", got, err)
-	}
-	if _, serr := os.Stat("plan.json"); serr != nil {
-		t.Errorf("the plan file is not written: %v", serr)
-	}
-	if !strings.Contains(out, "Plan written to plan.json") {
-		t.Errorf("the plan does not say it wrote the file:\n%s", out)
-	}
-}
 
 // What a script reads from the status is in the plan's help: each status, and
 // what it means.

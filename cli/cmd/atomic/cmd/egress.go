@@ -11,9 +11,8 @@
 //
 // There is intentionally no `add`/`remove`. The Driftfile is the
 // single source of truth: users edit the `egress` block inside
-// `edge` and run `drift apply`. The deploy reconcile path
-// invokes `refresh` automatically when the egress declaration
-// changes (see cli/cmd/project/egress.go).
+// `edge` and run `drift apply`, which the platform resolves
+// again whenever the declaration changes.
 package atomic_cmd
 
 import (

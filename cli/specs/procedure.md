@@ -35,7 +35,6 @@ Each is pinned by a test; read it before you change the rule.
   folder, and the variables the file reads and no other (`cmd/project/platform.go`), and print what is
   answered. An apply builds only what the slice does not run, is sent once, and is followed by
   reading its run; a lost answer is never sent again (`platformapply.go`). `TestPlatform*` hold it.
-  The comparison and the deploy pipeline still in this package are used by no command.
 - **`drift file pull` never loses an edit unasked.** It writes the slice's newest version
   over the Driftfile byte for byte, after a yes or `--yes` (`cmd/project/pull.go`), and each flow
   file it names that the project lacks, from the flow the slice runs (`pullflows.go`). It changes no

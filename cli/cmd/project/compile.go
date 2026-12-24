@@ -204,17 +204,6 @@ func CompileDriftfileEnv(path, env string) (*Compiled, error) {
 	return c.out, nil
 }
 
-// Use chooses which shape the file is applied as. A file that does not fit the
-// free grant cannot be chosen free.
-func (c *Compiled) Use(free bool) {
-	c.Free = free && c.FitsFree
-	if c.Free {
-		c.Shape = c.FreeShape
-	} else {
-		c.Shape = c.PricedShape
-	}
-}
-
 func (c *compiler) at(ptr string, rng hcl.Range, what string) {
 	c.ranges[ptr] = docRange{rng: rng, what: what}
 }

@@ -21,9 +21,7 @@ package slice
 // and answers them itself. The form is one way to collect the answers; a flag is
 // another.
 //
-// That is the same argument `adoptslots.go` already makes for the rename case,
-// and it is made here for the general one: the safety is the platform's existing
-// refusal rather than a second opinion computed in the CLI or a terminal that
+// The safety is the platform's existing refusal rather than a second opinion computed in the CLI or a terminal that
 // happens to be attached.
 //
 // # The loop it makes possible

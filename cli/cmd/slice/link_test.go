@@ -33,6 +33,29 @@ func TestLink_HelpPointsAtEdgeLinks(t *testing.T) {
 	}
 }
 
+// The links read are those of the slice that was named, not of the active one, and
+// a reply that cannot be read is an error rather than a slice with no links.
+func TestListLinks_ReadsTheNamedSlice(t *testing.T) {
+	reply := `[{"slice":"watch"}]`
+	var asked string
+	stubLinkAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		asked = r.Method + " " + r.URL.Path + " " + r.Header.Get("X-Slice")
+		_, _ = w.Write([]byte(reply))
+	})
+	links, err := ListLinks("shop")
+	if err != nil || len(links) != 1 {
+		t.Errorf("read %+v, %v", links, err)
+	}
+	if asked != "GET /ops/slice/link shop" {
+		t.Errorf("asked for %q", asked)
+	}
+
+	reply = `not json`
+	if links, err := ListLinks("shop"); err == nil || links != nil {
+		t.Errorf("an unreadable reply gave %+v, %v", links, err)
+	}
+}
+
 // A Driftfile's `links` is the only way to change a slice's links, so the
 // command only reads them.
 func TestLink_OnlyListsWhatIsLive(t *testing.T) {
@@ -42,39 +65,5 @@ func TestLink_OnlyListsWhatIsLive(t *testing.T) {
 	}
 	if strings.Join(names, ",") != "list" {
 		t.Errorf("`drift slice link` has subcommands %v, want only list", names)
-	}
-}
-
-// The calls name the slice they act on, so a reconcile for one slice cannot
-// land on whichever slice this machine last used. Only the link calls are
-// counted: the CLI also makes requests of its own beside them (the Driftfile
-// schema's refresh, a session refresh), and one of those landing in the middle
-// is no reason to fail.
-func TestLinkCalls_NameTheirSlice(t *testing.T) {
-	var got []string
-	stubLinkAPI(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/ops/slice/link" {
-			got = append(got, r.Method+" "+r.Header.Get("X-Slice"))
-		}
-		switch r.Method {
-		case http.MethodGet:
-			_, _ = w.Write([]byte(`[]`))
-		default:
-			_, _ = w.Write([]byte(`{}`))
-		}
-	})
-
-	if _, err := AddLink("shop", "billing"); err != nil {
-		t.Fatalf("AddLink: %v", err)
-	}
-	if _, err := ListLinks("shop"); err != nil {
-		t.Fatalf("ListLinks: %v", err)
-	}
-	if err := RemoveLink("shop", "billing"); err != nil {
-		t.Fatalf("RemoveLink: %v", err)
-	}
-	want := []string{"POST shop", "GET shop", "DELETE shop"}
-	if strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Errorf("requests = %v, want %v", got, want)
 	}
 }

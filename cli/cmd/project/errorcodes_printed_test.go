@@ -1,7 +1,6 @@
 package project
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -21,54 +20,6 @@ func requireOneCodeLine(t *testing.T, what, rendered, code string) {
 	if n := strings.Count(rendered, codeLine(code)); n != 1 {
 		t.Errorf("%s prints %s's line %d times, want once:\n%s", what, code, n, rendered)
 	}
-}
-
-// noSchemaProject is a project in the working directory on a machine that has
-// never fetched the Driftfile format: HOME is empty and the platform does not
-// serve one.
-func noSchemaProject(t *testing.T) {
-	t.Helper()
-	planStub(t, fxevmLive, `[]`) // sets an empty HOME, and serves no /driftfile/schema
-	common.ResetDriftfileSchemaRefresh()
-	t.Cleanup(common.ConsumeDriftfileSchemaRefresh)
-	compiledSchema = nil
-	dir := t.TempDir()
-	if err := copyTree(filepath.Join(mustAbs(t, "testdata"), "fxevm"), dir); err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(dir)
-	t.Setenv("RESET_KEY", "reset-key-4321")
-	t.Setenv("EXPLORER_PASS", "explorer-pass")
-	t.Setenv("DRIFT_SLICE", "")
-}
-
-// A machine that has never fetched the format cannot validate a Driftfile, and
-// `drift plan` says so with the code that explains it.
-func TestPlan_NoSchemaOnTheMachineIsRefusedWithItsCode(t *testing.T) {
-	noSchemaProject(t)
-
-	_, err := planOutput(t, "--no-env-file")
-	if err == nil {
-		t.Fatal("a plan with no schema on the machine succeeded")
-	}
-	if !strings.Contains(err.Error(), "no copy of the Driftfile format") {
-		t.Fatalf("the refusal changed its words:\n%v", err)
-	}
-	requireOneCodeLine(t, "drift plan", err.Error(), "DRIFT-1008")
-	if got := common.CodeOf(err); got != "DRIFT-1008" {
-		t.Errorf("CodeOf reads %q from the refusal, want DRIFT-1008", got)
-	}
-}
-
-// `drift apply` refuses the same way, through the same value.
-func TestApply_NoSchemaOnTheMachineIsRefusedWithItsCode(t *testing.T) {
-	noSchemaProject(t)
-
-	err := runApply(applyOptions{noEnvFile: true, answers: noAnswers(), out: os.Stdout, in: strings.NewReader("")})
-	if err == nil {
-		t.Fatal("an apply with no schema on the machine succeeded")
-	}
-	requireOneCodeLine(t, "drift apply", err.Error(), "DRIFT-1008")
 }
 
 // A compiled function booked under the floor is refused with the code that
