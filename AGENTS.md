@@ -25,7 +25,8 @@ what is expensive to learn by breaking it.
   binary is stamped from the tag.
 - **The two Go module paths are fixed.** They are in every consumer's `go.mod`, so `cli/` and
   `sdk/` never move, and a tag is `cli/vX.Y.Z` or `sdk/vX.Y.Z`, never bare.
-- **GitHub receives tags, not branches.** Its `main` is behind this one on purpose.
+- **GitHub receives tags and the `released` branch, never `main`.** Its `main` is behind this one on
+  purpose, and `released` is its default branch, because package managers install the SDK from there.
 - **A pull request description reaches github.com** inside a squash message: no instance URL,
   no credential.
 - **A new Driftfile key** is copied into `cli/testdata/driftfile.schema.json` from the platform's

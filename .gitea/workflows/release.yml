@@ -588,3 +588,16 @@ jobs:
           set -euo pipefail
           git push origin "sdk/${VERSION}"
           echo "✓ sdk/${VERSION} tagged here — the release is complete on both sides"
+
+      # ── THE BRANCH PACKAGE MANAGERS INSTALL FROM ──────────────────────────
+      #
+      # npm, pip, bundler, composer and cargo take the SDK from the repository's
+      # default branch: none of them reads a version in a tag named `sdk/vX.Y.Z`.
+      # So `released` is GitHub's default branch, and it stands at the newest SDK
+      # release. It is not `main`, whose protection refuses this instance's
+      # unsigned merge commits.
+      #
+      # LAST, so that the version is complete on both sides if this fails. The
+      # run is then red, and pushing the tag's commit to the branch repairs it.
+      - name: Move GitHub's released branch to this version
+        run: bash .gitea/scripts/move-released-branch.sh github "sdk/${VERSION}"

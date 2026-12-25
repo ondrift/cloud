@@ -77,6 +77,12 @@ jobs:
             echo "$changed"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      # The release runs these after a merge, where a fault costs a release. They
+      # take a second, so every pull request tests them.
+      - name: The release scripts
+        run: |
+          bash .gitea/scripts/next-version_test.sh
+          bash .gitea/scripts/move-released-branch_test.sh
 
   branch-name:
     name: Branch name declares the bump
