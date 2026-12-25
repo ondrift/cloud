@@ -403,9 +403,20 @@ const sdkTagPrefix = "sdk/"
 // resolveLatestSDKTag returns the SDK tag to vendor.
 //
 // DRIFT_SDK_TAG pins it outright (air-gapped mirrors, reproducible builds, and
-// the way to hold a version while a regression is investigated).
-//
-// Otherwise the tag list is read from GitHub and the highest semver wins.
+// the way to hold a version while a regression is investigated). Otherwise it is
+// the newest release, as far as this machine knows it: sdklatest.go says when
+// GitHub is asked.
+func resolveLatestSDKTag() (string, error) {
+	if v := strings.TrimSpace(os.Getenv("DRIFT_SDK_TAG")); v != "" {
+		return v, nil
+	}
+	if sdkSourceDir() != "" {
+		return sdkTagPrefix + "vlocal", nil
+	}
+	return rememberedSDKTag(time.Now())
+}
+
+// askGitHubForSDKTag reads the tag list from GitHub; the highest semver wins.
 // Deliberately NOT the `/releases/latest` redirect, which is the obvious move
 // and does not work here: the SDK publishes git TAGS but no GitHub Releases, so
 // that endpoint 302s to the releases index and the "tag" parsed out of it is the
@@ -426,13 +437,7 @@ const sdkTagPrefix = "sdk/"
 // moving target means two deploys of identical source can ship different SDKs,
 // with nothing in either artifact recording which — a poor trade for skipping a
 // container.
-func resolveLatestSDKTag() (string, error) {
-	if v := strings.TrimSpace(os.Getenv("DRIFT_SDK_TAG")); v != "" {
-		return v, nil
-	}
-	if sdkSourceDir() != "" {
-		return sdkTagPrefix + "vlocal", nil
-	}
+func askGitHubForSDKTag() (string, error) {
 	hint := "\nPin one with DRIFT_SDK_TAG=<tag>, or set DRIFT_FORCE_CONTAINER_BUILD=1 to build in a container instead."
 
 	client := &http.Client{Timeout: sdkHTTPTimeout}

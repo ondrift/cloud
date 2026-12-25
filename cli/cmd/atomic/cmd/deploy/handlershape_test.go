@@ -1,8 +1,11 @@
 package atomic_cmd
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -19,18 +22,20 @@ import (
 const mismatch = `# audit
 ./main.go:41:40: assignment mismatch: 4 variables but Head returns 1 value`
 
+var head = goEntry{handler: "Head", method: "get"}
+
 // THE ONE THAT MATTERS: the hint has to name the drift.Response case, because
 // that is the shape someone arrives with, and the compiler's message gives them
 // no way to discover that a second convention exists.
 func TestHandlerShapeHint_NamesTheResponseShapeAndTheWayOut(t *testing.T) {
-	hint := handlerShapeHint("Head", mismatch)
+	hint := handlerShapeHint(head, mismatch)
 	if hint == "" {
 		t.Fatal("an assignment mismatch on the handler produced no hint at all")
 	}
 	for _, want := range []string{
 		"drift.Response", // the shape they have
 		"drift.Run",      // where they got it
-		"handler:",       // where the fix is declared
+		"`handler`",      // where the fix is declared
 		"r.Status",       // the unpacking, spelled out
 		"Head",           // their function, by name
 	} {
@@ -50,7 +55,7 @@ func TestHandlerShapeHint_StaysSilentOnAnOrdinaryBuildError(t *testing.T) {
 		"# audit\n./record.go:40:9: cannot use x (variable of type int) as string value",
 		"",
 	} {
-		if h := handlerShapeHint("Head", out); h != "" {
+		if h := handlerShapeHint(head, out); h != "" {
 			t.Errorf("a plain build error produced a signature hint:\n  build: %q\n  hint: %s", out, h)
 		}
 	}
@@ -61,36 +66,35 @@ func TestHandlerShapeHint_StaysSilentOnAnOrdinaryBuildError(t *testing.T) {
 // shape points them at the wrong file.
 func TestHandlerShapeHint_OnlyFiresForTheFunctionBeingBuilt(t *testing.T) {
 	other := `./lib.go:9:2: assignment mismatch: 2 variables but helper returns 1 value`
-	if h := handlerShapeHint("Head", other); h != "" {
+	if h := handlerShapeHint(head, other); h != "" {
 		t.Errorf("a mismatch in unrelated code was blamed on the handler:\n%s", h)
 	}
 	for _, out := range []string{
 		"./lib.go:9:2: not enough arguments in call to helper",
 		"./lib.go:9:2: cannot use x (variable of type int) as string value in argument to helper",
 	} {
-		if h := handlerShapeHint("Head", out); h != "" {
+		if h := handlerShapeHint(head, out); h != "" {
 			t.Errorf("a bad call in unrelated code was blamed on the handler:\n  build: %s\n  hint: %s", out, h)
 		}
 	}
 }
 
 // A handler whose arguments do not fit the call the generated main makes is a
-// shape mismatch too, and the hint names the context-first shapes beside the
-// two it always named, since a handler half-converted to take a context is the
-// likeliest way to get here now.
+// shape mismatch too, and the hint names the context-first shape beside the
+// plain one, since a handler half-converted to take a context is a likely way to
+// get here.
 func TestHandlerShapeHint_FiresOnAWrongArgumentListAndNamesTheContextShapes(t *testing.T) {
 	for _, out := range []string{
 		"./main.go:16:44: not enough arguments in call to PostRPC\n\thave (context.Context, Body)\n\twant (context.Context, Body, drift.Request)",
 		"./main.go:16:44: too many arguments in call to PostRPC",
 		"./main.go:16:48: cannot use body (variable of type Body) as context.Context value in argument to PostRPC",
 	} {
-		hint := handlerShapeHint("PostRPC", out)
+		hint := handlerShapeHint(goEntry{handler: "PostRPC", method: "post"}, out)
 		if hint == "" {
 			t.Errorf("no hint for a call that does not fit the handler:\n%s", out)
 			continue
 		}
 		for _, want := range []string{
-			"func PostRPC(ctx context.Context, req drift.Request)",
 			"func PostRPC(ctx context.Context, body map[string]any, req drift.Request)",
 			"func PostRPC(body map[string]any, req drift.Request)",
 		} {
@@ -98,6 +102,74 @@ func TestHandlerShapeHint_FiresOnAWrongArgumentListAndNamesTheContextShapes(t *t
 				t.Errorf("the hint does not name %q:\n%s", want, hint)
 			}
 		}
+	}
+}
+
+// EVERY SHAPE THE HINT SHOWS IS ONE THE BUILD ACCEPTS, for every method: each is
+// written as a real handler, bound by the entry point generateMain renders for
+// that method, and compiled. A DELETE carries a body, so a hint that shows it the
+// shape of a GET sends the author from one refusal to the next.
+func TestHandlerShapeHint_ShowsOnlyShapesTheBuildAccepts(t *testing.T) {
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatalf("this test compiles handlers and needs a Go toolchain on PATH: %v", err)
+	}
+	sdk, err := filepath.Abs(sdkRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	write := func(path, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(root, "go.mod"), "module shapes\n\ngo 1.26\n\nrequire github.com/ondrift/cloud/sdk v0.0.0\n\n"+
+		"replace github.com/ondrift/cloud/sdk => "+sdk+"\n")
+
+	entries := []goEntry{{handler: "H", method: "get", stream: "sse"}, {handler: "H", method: "post", stream: "sse"}}
+	for _, method := range SlotMethods {
+		entries = append(entries, goEntry{handler: "H", method: method})
+	}
+	for _, e := range entries {
+		hint := handlerShapeHint(e, "./main.go:9:2: too many arguments in call to H")
+		for i, shape := range goHandlerShapes(e) {
+			if !strings.Contains(hint, shape+"\n") {
+				t.Errorf("%s: the hint does not show %q:\n%s", e.method, shape, hint)
+			}
+			returns, imports := `return 200, "OK", nil, nil`, ""
+			if e.method == WorkerMethod {
+				returns = "return nil"
+			}
+			if strings.Contains(shape, "context.Context") {
+				imports += "import \"context\"\n"
+			}
+			if strings.Contains(shape, "drift.Request") {
+				imports += "import drift \"github.com/ondrift/cloud/sdk/go\"\n"
+			}
+			dir := filepath.Join(root, fmt.Sprintf("%s%s%d", e.method, e.stream, i))
+			write(filepath.Join(dir, "h.go"), "package main\n\n"+imports+"\n"+shape+" { "+returns+" }\n")
+			if err := generateMain(dir, e, withGenmain); err != nil {
+				t.Errorf("%s: %q is refused: %v", e.method, shape, err)
+			}
+		}
+		for _, line := range strings.Split(hint, "\n") {
+			shown := strings.TrimSuffix(strings.TrimSpace(line), " {")
+			if strings.HasPrefix(shown, "func ") && !slices.Contains(goHandlerShapes(e), shown) {
+				t.Errorf("%s: the hint shows %q, which is not one of its shapes", e.method, shown)
+			}
+		}
+	}
+
+	cmd := exec.Command(goBin, "vet", "./...")
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "GOFLAGS=-mod=mod", "GOPROXY=off", "GOWORK=off", "CGO_ENABLED=0")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("a shape the hint shows does not build: %v\n%s", err, out)
 	}
 }
 
