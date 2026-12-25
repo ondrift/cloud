@@ -64,7 +64,7 @@ var tplRustGet string
 //go:embed languages/rust_post.txt
 var tplRustPost string
 
-// name/route/queue validation — mirrors the operator + runner regex so a
+// name/route/queue validation — mirrors the platform + runner regex so a
 // scaffolded function is always deployable.
 var nameRe = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$`)
 

@@ -330,7 +330,7 @@ var sdkFileBasename = map[string]string{
 // interpretedSDKAnswersProbe reports whether the SDK installed into stageDir
 // for lang — vendored by the fast path, or installed by the real package
 // manager — exposes the probe's version constant, so a deploy knows whether
-// to declare `probe` to the operator.
+// to declare `probe` to the platform.
 //
 // It checks the fast path's own destination first (sdkVendorLayout), since
 // that is exactly where it wrote the file. Where the real package manager

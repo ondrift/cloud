@@ -108,7 +108,7 @@ func refreshDriftfileSchema() {
 		return
 	}
 	// The server's ETag is derived from the format version, so the version we
-	// already hold reconstructs it — no sidecar file to keep in step.
+	// already hold reconstructs it — no second file to keep in step.
 	if v := DriftfileSchemaVersion(); v != "" {
 		req.Header.Set("If-None-Match", `"driftfile-`+v+`"`)
 	}

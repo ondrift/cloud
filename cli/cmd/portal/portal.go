@@ -1138,14 +1138,14 @@ func (m *model) renderCanvas(b *strings.Builder) {
 }
 
 // renderMemoryCensus draws the slice's real memory picture from the census,
-// measured against the slice's DECLARED function_memory — never the pod's
-// real cgroup ceiling. The platform pads that real ceiling with its own
+// measured against the slice's DECLARED function_memory — never the slice's
+// real memory ceiling. The platform pads that real ceiling with its own
 // invisible runtime-startup headroom (e.g. compiled functions get a fixed
 // allowance to boot) that the user never declared and was never meant to
 // see; a function's own working set is what's shown here.
 //
 // "used" is footprintBytes — non-reclaimable memory only, same as the
-// summary card above. Raw cgroup usage includes page cache (the slice's own
+// summary card above. Raw memory usage includes page cache (the slice's own
 // NoSQL/blob/SQL data cached in RAM for speed), which costs nothing to hold
 // and disappears instantly under real pressure. Counting it here would make
 // a slice that's simply cached its own data look like it's over budget for

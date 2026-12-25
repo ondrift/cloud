@@ -94,7 +94,7 @@ func TestCountAtomicFunctions_IsTheDeclaredList(t *testing.T) {
 }
 
 // declaredSchedules is what reaches the deploy artifact. It keys on the
-// function NAME because that is what the operator resolves the trigger target
+// function NAME because that is what the platform resolves the trigger target
 // from — for an HTTP function the deployed name IS its route.
 func TestDeclaredSchedules_KeyedByFunctionName(t *testing.T) {
 	slice := Node{"atomic": map[string]any{"functions": []any{

@@ -227,7 +227,7 @@ func preparePlan(path string, data []byte, c *Compiled, env string) (*planInputs
 	if err := os.Setenv(common.SliceEnv, m.Name()); err != nil {
 		return nil, err
 	}
-	// A slice whose namespace does not exist holds nothing that can be read or
+	// A slice that was never provisioned holds nothing that can be read or
 	// applied to. A read that fails here is left to the plan, which reads it too.
 	if live, err := FetchLiveSlice(m.Name()); err == nil && live != nil && live.NeverProvisioned {
 		return nil, errors.New(slice.NeverProvisioned(m.Name(), slice.PlanStop))

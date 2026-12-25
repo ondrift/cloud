@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 )
 
-// BuildLanguage is the language key the BUILD and the operator speak. It is the
+// BuildLanguage is the language key the BUILD and the platform speak. It is the
 // parser's key unchanged, and this function exists to say that in one place.
 //
 // It used to rewrite "go" to "native", a name from when Go was the only compiled

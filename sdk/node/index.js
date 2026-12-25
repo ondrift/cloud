@@ -1568,7 +1568,7 @@ function _linkEnvName(name) {
 }
 
 // _sliceClient returns a client for another slice of the same owner that this
-// slice links to. The call travels in-cluster and carries this slice's identity
+// slice links to. The call stays inside Drift and carries this slice's identity
 // (X-Drift-Slice) as a label when the runtime supplies one.
 function _sliceClient(name) {
   const resolveURL = (path) => {

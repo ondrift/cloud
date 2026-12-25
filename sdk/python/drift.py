@@ -1806,8 +1806,8 @@ class _Edge:
     this slice links to under edge.links in the Driftfile."""
 
     def slice(self, name):
-        """A client for a slice linked under edge.links. The call travels
-        in-cluster and carries this slice's identity (X-Drift-Slice) as a
+        """A client for a slice linked under edge.links. The call stays
+        inside Drift and carries this slice's identity (X-Drift-Slice) as a
         label when the runtime supplies one."""
         return _SliceClient(name)
 

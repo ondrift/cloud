@@ -1575,7 +1575,7 @@ module Drift
   # Edge is the entrypoint for calling another slice of the same owner that
   # this slice links to under edge.links in the Driftfile.
   module Edge
-    # A client for a slice linked under edge.links. The call travels in-cluster
+    # A client for a slice linked under edge.links. The call stays inside Drift
     # and carries this slice's identity (X-Drift-Slice) as a label when the
     # runtime supplies one.
     def self.slice(name)

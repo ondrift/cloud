@@ -32,7 +32,7 @@ const FlowKind = "flow"
 
 // FlowDeployDigest is what is recorded against a deployed flow and what a later
 // apply compares with to leave an unchanged one alone: the bytes of the file and
-// everything the entry tells the operator. It is the digest of a function that is
+// everything the entry tells the platform. It is the digest of a function that is
 // code (DeployDigest) in the one way a flow differs: the SDK's release is no input,
 // because a flow runs the platform's runtime and never the SDK.
 //

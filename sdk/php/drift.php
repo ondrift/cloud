@@ -1703,7 +1703,7 @@ namespace Drift\Edge {
 
 /**
  * A client for another slice of the same owner that this slice links to under
- * edge.links in the Driftfile. The call travels in-cluster and carries this slice's identity
+ * edge.links in the Driftfile. The call stays inside Drift and carries this slice's identity
  * (X-Drift-Slice) as a label when the runtime supplies one.
  */
 function slice(string $name): \Drift\SliceClient {

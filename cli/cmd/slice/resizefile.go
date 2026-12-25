@@ -181,7 +181,7 @@ func lowerFirst(s string) string {
 
 // describeDestroy renders one entry of the platform's `destroys` list.
 //
-// The operator's row is {resource, current, wanted, destroys}, and all four are
+// The platform's row is {resource, current, wanted, destroys}, and all four are
 // printed: the resource alone says what goes but not what is lost with it. Any
 // other shape prints what is there in a stable order rather than naming fields
 // that may not exist. A destroy the CLI could not describe would otherwise print

@@ -63,7 +63,7 @@ block it can hold.
 | `drift slice restart` | Restart the active slice. |
 | `drift slice delete <name>` | Delete a slice (double confirmation). |
 | `drift slice domain verify\|remove\|list <host>` | Verify, list and remove custom domains. Domains are declared as `domain` blocks in the Driftfile's `edge` block. |
-| `drift slice link list` | List the slices the active slice may call, in-cluster (e.g. an app → your own observability slice). Links are declared as `links` in the Driftfile's `edge` block; use one from code with `drift.Edge.Slice("<slice>")`. |
+| `drift slice link list` | List the slices the active slice may call without leaving Drift (e.g. an app → your own observability slice). Links are declared as `links` in the Driftfile's `edge` block; use one from code with `drift.Edge.Slice("<slice>")`. |
 | `drift slice snapshot create\|list\|download\|restore\|delete` | Portable backups — your data, with no Drift-specific files. |
 
 ### Atomic — serverless functions

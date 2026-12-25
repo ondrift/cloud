@@ -62,7 +62,7 @@ type FunctionSpec struct {
 	Secrets []string
 	// Env is the function's declared plain configuration — NOT credentials.
 	//
-	// Carried verbatim to the operator and on to the slice, which injects it
+	// Carried verbatim to the platform and on to the slice, which injects it
 	// into the function's environment. The CLI does not validate the names: the
 	// runtime owns which ones it refuses (`is_reserved_env`) and is the only
 	// layer a tenant cannot bypass, so a second copy of that list here would be
@@ -70,7 +70,7 @@ type FunctionSpec struct {
 	// third spelling, for the error message alone.
 	//
 	// hurdles/011: before this, `secrets:` was the only per-function injection
-	// channel, so an in-cluster address was declared beside the token that
+	// channel, so an internal address was declared beside the token that
 	// authenticates to it.
 	Env map[string]string
 	// Concurrent is the Driftfile's `concurrent`: the handler is safe to run in
@@ -100,7 +100,7 @@ func (s FunctionSpec) IsFlow() bool { return s.Flow != "" }
 
 // IsConcurrent reports whether the Function was declared concurrent, in either
 // spelling. Only a buffered Go Function reached over HTTP may be (see
-// refuseConcurrency), and it reaches the operator and the digest, as
+// refuseConcurrency), and it reaches the platform and the digest, as
 // `concurrent`, only then.
 func (s FunctionSpec) IsConcurrent() bool {
 	return s.Concurrent || s.Concurrency > 1
@@ -188,16 +188,16 @@ const MaxFunctionConcurrency = 64
 // deployed.
 var ErrConcurrency = errors.New("a concurrent Function this release cannot honour")
 
-// concurrencyRefusal carries the operator's own words for a refused
+// concurrencyRefusal carries the platform's own words for a refused
 // concurrency and answers errors.Is(err, ErrConcurrency).
 type concurrencyRefusal struct{ text string }
 
 func (r concurrencyRefusal) Error() string        { return r.text }
 func (r concurrencyRefusal) Is(target error) bool { return target == ErrConcurrency }
 
-// validateFunctionConcurrency is the operator's tier.ValidateFunctionConcurrency,
+// validateFunctionConcurrency is the platform's tier.ValidateFunctionConcurrency,
 // rule for rule and word for word, so a Driftfile is refused here, before
-// anything builds, with the text the operator's 400 would carry. concurrent is
+// anything builds, with the text the platform's 400 would carry. concurrent is
 // the Driftfile's `concurrent`; n is the deprecated `concurrency` as written,
 // 0 when it was not.
 func validateFunctionConcurrency(method, language, stream string, concurrent bool, n int) error {
@@ -246,7 +246,7 @@ func refuseConcurrency(spec FunctionSpec, lang string) error {
 	return nil
 }
 
-// Wire splits the declared name into the (method, name) pair the operator and
+// Wire splits the declared name into the (method, name) pair the platform and
 // the slice speak.
 //
 // For HTTP that is the verb and the route. For a queue it is the synthetic
@@ -438,7 +438,7 @@ func CheckCollisions(specs []FunctionSpec) error {
 // stopped being written yields "" with no error anywhere.
 func triggersFor(f BackendFunc) []TriggerSpec {
 	// A Worker is started by the slice's supervisor and invoked by nothing, and
-	// the operator refuses a Worker that carries a trigger.
+	// the platform refuses a Worker that carries a trigger.
 	if f.Spec.IsWorker() {
 		return nil
 	}
@@ -464,7 +464,7 @@ func triggersFor(f BackendFunc) []TriggerSpec {
 // DeployGoBackend builds and deploys every function in a Go backend. The
 // backend's package is staged and dependency-resolved ONCE; each function is
 // then compiled to its own binary (reusing the warm build cache) and sent to
-// the operator. digest is the backend's content fingerprint, recorded against
+// the platform. digest is the backend's content fingerprint, recorded against
 // every function so an unchanged backend is skippable next deploy.
 //
 // out receives one line per slot, in the backend's order, after every slot has
@@ -517,7 +517,7 @@ func DeployGoBackend(el Backend, digest string, out io.Writer) ([]string, error)
 		defer os.RemoveAll(fnDir) // #nosec G104
 		// No SourceModule/EntryFunc: a native function's entry point is the built
 		// binary, which the runtime cannot generate and this path must supply.
-		return sendSourceToOperator(FuncArtifact{
+		return sendToSink(FuncArtifact{
 			Name: name, Method: method, Language: "go", Auth: f.Spec.Auth,
 			Backend: el.Name, Stream: f.Spec.Stream, Response: f.Spec.Response,
 			Secrets:    f.Spec.Secrets,

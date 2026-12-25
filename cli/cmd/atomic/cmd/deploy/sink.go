@@ -3,8 +3,8 @@ package atomic_cmd
 // sink.go — the destination of a built Atomic function.
 //
 // The build paths (DeployFolder / DeployGoBackend / DeployInterpretedBackend)
-// all funnel through sendSourceToOperator, which hands the artifact to the
-// active SlotSink: the operator upload (operatorSink, in deploy.go), or a
+// all funnel through sendToSink, which hands the artifact to the
+// active SlotSink: the platform upload (uploadSink, in deploy.go), or a
 // test's stand-in.
 
 // FuncArtifact is one built function ready to be placed: its metadata plus the
@@ -26,7 +26,7 @@ type FuncArtifact struct {
 	// Probe says the resolved SDK this build linked or vendored answers the
 	// start probe (DRIFT_INVOKE=probe1): Go from the linked genmain, an
 	// interpreted language from the vendored or installed SDK file's version
-	// constant. operatorSink declares `probe: 1` only when this is true, so a
+	// constant. uploadSink declares `probe: 1` only when this is true, so a
 	// platform that checks a new version before replacing the running one
 	// never asks an SDK that predates the probe to answer it.
 	Probe          bool
@@ -35,9 +35,8 @@ type FuncArtifact struct {
 	SourcePath     string
 	UserSourcePath string
 	// SourceModule and EntryFunc are what the SLICE needs to generate this
-	// function's entry-point wrapper itself (#PLATFORM-CORE-OPERATOR-5JPT4H):
-	// the user's module as their language imports it, and the annotated callable
-	// inside it.
+	// function's entry-point wrapper itself: the user's module as their language
+	// imports it, and the annotated callable inside it.
 	//
 	// The CLI still generates the wrapper today, so these are additional rather
 	// than a replacement. They matter for a snapshot RESTORE, which redeploys the
@@ -57,10 +56,10 @@ type FuncArtifact struct {
 	FlowFormat int
 }
 
-// SlotSink consumes a built function: the operator upload, or a test's stand-in.
+// SlotSink consumes a built function: the platform upload, or a test's stand-in.
 type SlotSink func(FuncArtifact) error
 
-var slotSink SlotSink = operatorSink
+var slotSink SlotSink = uploadSink
 
 // Capture runs build with every function it ships handed to keep instead of the
 // platform, for a caller that sends the built code itself. keep is called from the
@@ -73,11 +72,11 @@ func Capture(keep SlotSink, build func() error) error {
 	return build()
 }
 
-// sendSourceToOperator is the build paths' single exit, through the active sink.
+// sendToSink is the build paths' single exit, through the active sink.
 // It takes the artifact it was already constructing. It used to take eleven
 // consecutive parameters, nine of them strings, and the wrapper facts would have
 // made thirteen — at which point transposing two arguments still compiles and
 // quietly deploys a function under the wrong backend.
-func sendSourceToOperator(a FuncArtifact) error {
+func sendToSink(a FuncArtifact) error {
 	return slotSink(a)
 }

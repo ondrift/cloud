@@ -1,7 +1,7 @@
 // vault.go — `drift deed vault list` and `drift deed vault get <uid>`.
 //
 // The support read for Deed's keyring. Deed was the only one of the four
-// pillars with no per-record visibility from the CLI at all: its whole operator
+// pillars with no per-record visibility from the CLI at all: its whole command
 // surface was `drift deed status`, three integers, so "I think my Vault backup
 // is corrupted" could only be answered with filesystem access to the box.
 //

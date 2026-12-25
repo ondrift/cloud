@@ -1,6 +1,6 @@
 // token.go — `drift account token create|list|revoke`.
 //
-// A Drift session reaches every control-plane verb, so handing a CI pipeline the
+// A Drift session reaches every api verb, so handing a CI pipeline the
 // ability to deploy used to mean handing it the ability to read every secret and
 // delete the account — and taking it back meant resetting the owner's password.
 // These three mint, enumerate and revoke a credential that is narrower than the

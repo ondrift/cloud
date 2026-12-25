@@ -401,7 +401,7 @@ func createTarGz(srcDir, destPath string, skipTopLevel ...string) error {
 		}
 		if info.IsDir() {
 			return nil
-			// #nosec G122 -- snapshot/runner dir is operator-controlled (created by the slice/operator inside its own staging dirs); never user-writable, no symlink TOCTOU risk.
+			// #nosec G122 -- snapshot/runner dir is platform-controlled (created by the slice/platform inside its own staging dirs); never user-writable, no symlink TOCTOU risk.
 		}
 		src, err := os.Open(path) // #nosec G122 G304 -- false-positive: see the cross-repo audit baseline; this site has been reviewed.
 		if err != nil {
@@ -521,7 +521,7 @@ func parseTriggerComments(dir string) ([]TriggerSpec, error) {
 //
 // A schedule is a function's `cron` in the Driftfile: declared in the file,
 // honoured by every deploy path, and METERED, because it travels on the
-// artifact through the operator, which counts it against the slice's envelope
+// artifact through the platform, which counts it against the slice's envelope
 // and bills it (tier.CentsPerScheduledJob). A comment in source declares
 // nothing, and ignoring it silently would leave whoever wrote it believing a
 // schedule runs. Refusing costs one line moved into the Driftfile and says
@@ -549,7 +549,7 @@ func refuseScheduleComments(dir string) error {
 	return nil
 }
 
-// sendSourceToOperator uploads the compiled binary to the API as
+// sendToSink uploads the compiled binary to the API as
 // multipart/form-data. The whole payload is buffered (typical Go binaries
 // are ~10–30 MB) so the request body can be replayed if the auto-refresh
 // path needs to retry after a 401.
@@ -592,8 +592,8 @@ func userSourceSkips(language string) []string {
 	return nil
 }
 
-// operatorSink is the default SlotSink: it uploads the built function to the
-// operator (the cloud deploy path). See sink.go.
+// uploadSink is the default SlotSink: it uploads the built function to the
+// platform (the cloud deploy path). See sink.go.
 // invocationProtocol says how the slice may talk to this artifact.
 //
 // "loop" means the wrapper reads newline-delimited envelopes until stdin closes,
@@ -627,7 +627,7 @@ func slotProtocol(method, language string) string {
 	return invocationProtocol(language)
 }
 
-func operatorSink(a FuncArtifact) error {
+func uploadSink(a FuncArtifact) error {
 	name, method, language, auth, backend, stream := a.Name, a.Method, a.Language, a.Auth, a.Backend, a.Stream
 	secrets, sourcePath, userSourcePath, triggers, digest := a.Secrets, a.SourcePath, a.UserSourcePath, a.Triggers, a.Digest
 	fields := map[string]any{
@@ -647,17 +647,17 @@ func operatorSink(a FuncArtifact) error {
 		"triggers": triggers,
 		"digest":   digest,
 		// Lets the slice regenerate the entry-point wrapper on a snapshot restore
-		// (#PLATFORM-CORE-OPERATOR-5JPT4H). Empty for compiled languages.
+		// Empty for compiled languages.
 		"source_module": a.SourceModule,
 		"entry_func":    a.EntryFunc,
 		"protocol":      slotProtocol(method, language),
 		// The declared reply shape. Sent even when empty so the field is present
-		// on the wire: the operator and the slice both read it, and this is the
+		// on the wire: the platform and the slice both read it, and this is the
 		// first of the three parsers it has to survive.
 		"response": a.Response,
 	}
 	// Only when true, so a Function that is not concurrent is sent exactly the
-	// metadata it always was, and an operator or slice that predates the key
+	// metadata it always was, and a platform or slice that predates the key
 	// never reads it for one. The deprecated count is never sent: the slice
 	// decides the number.
 	if a.Concurrent {
@@ -722,7 +722,7 @@ func operatorSink(a FuncArtifact) error {
 		return fmt.Errorf("failed to finalize multipart: %w", err)
 	}
 
-	// The operator serializes atomic deploys per slice behind a non-blocking
+	// The platform serializes atomic deploys per slice behind a non-blocking
 	// lock — that lock is what makes the function-quota check atomic (count →
 	// compare to limit → assign slot, all as one critical section). When
 	// `drift apply` builds functions in parallel and they reach the deploy
@@ -784,7 +784,7 @@ func DeployFunction(spec FunctionSpec, quiet bool) error {
 		return fmt.Errorf("failed to resolve folder path: %w", err)
 	}
 
-	// (method, name) is the pair the operator and slice speak. For HTTP it is
+	// (method, name) is the pair the platform and slice speak. For HTTP it is
 	// the verb and the route. For a queue it is the synthetic "queue" method,
 	// which no HTTP request can match — that is what keeps a queue handler
 	// unreachable from /api/* while the in-process trigger registry can still
@@ -838,7 +838,7 @@ func DeployFunction(spec FunctionSpec, quiet bool) error {
 	// function that already has its own trigger — a handler consuming from
 	// several queues. It stacks with the one the Driftfile declares.
 	//
-	// A Worker takes none: nothing invokes it, and the operator refuses a Worker
+	// A Worker takes none: nothing invokes it, and the platform refuses a Worker
 	// that carries a trigger.
 	var triggers []TriggerSpec
 	if !spec.IsWorker() {
@@ -928,7 +928,7 @@ func DeployFunction(spec FunctionSpec, quiet bool) error {
 		wrapEntryFunc = callable.Handler
 	}
 
-	if err := sendSourceToOperator(FuncArtifact{
+	if err := sendToSink(FuncArtifact{
 		Name: name, Method: method, Language: language, Auth: auth,
 		Backend: backend, Stream: stream, Response: response, Secrets: secrets,
 		Env:        spec.Env,

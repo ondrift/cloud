@@ -334,7 +334,7 @@ type CompiledFloor struct {
 // Applies reports whether the floor binds a function written in lang.
 //
 // Keyed on the interpreted set rather than a list of compiled languages because
-// that is the stable side, and the same side the operator and the slice key on:
+// that is the stable side, and the same side the platform and the slice key on:
 // the wire value for a compiled language is a known-moving target, while the
 // interpreted four are not. An unrecognised language is therefore treated as
 // compiled — matching what the platform will do with it.

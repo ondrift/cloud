@@ -39,12 +39,12 @@ func TestSliceResolveURL(t *testing.T) {
 	if _, err := (SliceClient{name: "c12"}).resolveURL("/api/events"); err == nil {
 		t.Error("resolveURL with no DRIFT_LINK_C12_URL: want error, got nil")
 	}
-	t.Setenv("DRIFT_LINK_C12_URL", "http://canvas.drift-slice-alice-c12.svc.cluster.local:8000")
+	t.Setenv("DRIFT_LINK_C12_URL", "http://c12.internal:8000")
 	got, err := (SliceClient{name: "c12"}).resolveURL("/api/events")
 	if err != nil {
 		t.Fatalf("resolveURL: unexpected error %v", err)
 	}
-	if want := "http://canvas.drift-slice-alice-c12.svc.cluster.local:8000/api/events"; got != want {
+	if want := "http://c12.internal:8000/api/events"; got != want {
 		t.Errorf("resolveURL = %q, want %q", got, want)
 	}
 }
@@ -52,8 +52,8 @@ func TestSliceResolveURL(t *testing.T) {
 // Edge.Slice is the spelling a link is declared under, and Slice is its alias:
 // both must read the same DRIFT_LINK_<NAME>_URL and build the same URL.
 func TestEdgeSliceResolvesTheSameLinkAsSlice(t *testing.T) {
-	t.Setenv("DRIFT_LINK_BILLING_API_URL", "http://canvas.drift-slice-alice-billing-api.svc.cluster.local:8000/")
-	want := "http://canvas.drift-slice-alice-billing-api.svc.cluster.local:8000/api/charge"
+	t.Setenv("DRIFT_LINK_BILLING_API_URL", "http://billing-api.internal:8000/")
+	want := "http://billing-api.internal:8000/api/charge"
 
 	viaEdge, err := Edge.Slice("billing-api").resolveURL("/api/charge")
 	if err != nil {

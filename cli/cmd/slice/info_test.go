@@ -7,7 +7,7 @@ import (
 )
 
 // Every limit in Drift is unlimited at zero. Printing "0 MiB" for one would
-// state the exact opposite of what it means: a slice with no readable cgroup
+// state the exact opposite of what it means: a slice with no readable memory
 // ceiling has NO gate, and rendering that as a zero-byte budget reads as a
 // slice that can run nothing at all.
 func TestBytesLabel_ZeroIsUnboundedRatherThanNone(t *testing.T) {

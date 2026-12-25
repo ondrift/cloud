@@ -2,12 +2,12 @@
 // wrapper around the API gateway's /ops/atomic/egress endpoints.
 //
 //	list    — show the active mode + declared hostnames + the IPs
-//	          the operator most-recently resolved them to.
-//	refresh — force a fresh DNS resolution + chart re-render. Hit
+//	          the platform most-recently resolved them to.
+//	refresh — force a fresh DNS resolution and re-apply the list. Hit
 //	          this when an allowlisted CDN's IPs change.
 //	test    — local-only pattern match: does <host> match any
-//	          entry on the active allowlist? Doesn't hit the
-//	          cluster — purely a "did I spell it right" tool.
+//	          entry on the active allowlist? Judges the name on this
+//	          machine: purely a "did I spell it right" tool.
 //
 // There is intentionally no `add`/`remove`. The Driftfile is the
 // single source of truth: users edit the `egress` block inside
@@ -28,7 +28,7 @@ import (
 
 // egressView is the JSON shape both `list` and `refresh` return.
 // `resolved_ips` is populated by `refresh`; `list` may have it empty
-// (the operator can't show resolved IPs without doing the DNS work).
+// (the platform can't show resolved IPs without doing the DNS work).
 type egressView struct {
 	Mode          string   `json:"mode"`
 	DeclaredHosts []string `json:"declared_hosts"`
@@ -94,11 +94,10 @@ func getEgressRefreshCmd() *cobra.Command {
 		Use:   "refresh",
 		Short: "Force a DNS re-resolution and re-apply the slice's egress allowlist",
 		Long: `Re-resolves every declared hostname and pushes the new IP set into the
-slice's egress allowlist via the operator. Use when an allowlisted CDN's
+slice's egress allowlist. Use when an allowlisted CDN's
 IPs have rotated, or after editing your Driftfile via a manual deploy.
 
-This is the v1 escape hatch for IP-changing hosts. A future sidecar
-may automate this on a cron.`,
+This is the v1 escape hatch for IP-changing hosts.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			resp, err := common.DoRequest(http.MethodPost, common.APIBaseURL+"/ops/atomic/egress/refresh", nil)
 			if err != nil {
@@ -162,13 +161,13 @@ func getEgressTestCmd() *cobra.Command {
 //
 // It used to treat a leading `*.` as a suffix match, so `drift atomic egress
 // test s3.amazonaws.com` printed "✔ matches "*.amazonaws.com" on the
-// allowlist" — for a rule that had never been created. The operator resolves
-// each entry to an `<ip>/32` NetworkPolicy rule and skips a `*.` entry with a
+// allowlist" — for a rule that had never been created. The platform resolves
+// each entry to an `<ip>/32` rule and skips a `*.` entry with a
 // log line, so a wildcard becomes no rule at all. The diagnostic would have
 // confirmed a control that does not exist, which is the one thing a diagnostic
 // must never do: it is the reason somebody stops checking.
 //
-// The wildcard is now refused at the schema and again at the operator, so a
+// The wildcard is now refused at the schema and again at the platform, so a
 // list reaching here cannot contain one. This branch stayed dangerous anyway —
 // an allowlist stored before those guards, or one written by a hand-rolled API
 // call, would still have been confirmed by it.

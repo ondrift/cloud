@@ -15,8 +15,8 @@ import "testing"
 //
 // The matcher used to read a leading `*.` as a suffix match, so this printed
 // "✔ s3.amazonaws.com matches "*.amazonaws.com" on the allowlist" — for a rule
-// the platform had never created. The operator resolves each entry to an
-// `<ip>/32` NetworkPolicy rule and skips a wildcard with a log line, so a
+// the platform had never created. The platform resolves each entry to an
+// `<ip>/32` rule and skips a wildcard with a log line, so a
 // wildcard is no rule at all.
 //
 // A diagnostic that confirms a control which does not exist is worse than no

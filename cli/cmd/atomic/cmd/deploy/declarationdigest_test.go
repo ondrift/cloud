@@ -2,7 +2,7 @@ package atomic_cmd
 
 import "testing"
 
-// EVERY FIELD THE OPERATOR IS TOLD MUST MOVE THE DIGEST.
+// EVERY FIELD THE PLATFORM IS TOLD MUST MOVE THE DIGEST.
 //
 // A function whose digest matches is SKIPPED — the whole backend is dropped
 // before anything is staged, built or uploaded — so a field that does not move
@@ -44,7 +44,7 @@ func TestDeclarationDigest_EveryDeclaredFieldMovesIt(t *testing.T) {
 
 		if DeclarationDigest(spec) == start {
 			t.Errorf("changing %s did not move the digest — the function is SKIPPED on the "+
-				"next apply and the change never reaches the operator", name)
+				"next apply and the change never reaches the platform", name)
 		}
 	}
 }

@@ -13,7 +13,7 @@ package common
 // archive, and the same answer carries X-Drift-Restoring beside X-Drift-Warming:
 // bringing it back takes minutes, so the command says that and waits longer.
 //
-// A slice whose pod is being replaced (a resize, a redeploy of the runner
+// A slice that is being replaced (a resize, a redeploy of the runner
 // itself) answers the same way for an unrelated reason: X-Drift-Restarting
 // instead of X-Drift-Warming, with its own one-line notice, waited out on the
 // same bound and Retry-After clamp as an ordinary warm-up. A 503 with neither
@@ -37,16 +37,16 @@ const (
 	// WarmingHeader, never instead of it.
 	RestoringHeader = "X-Drift-Restoring"
 
-	// RestartingHeader marks a 503 as a slice whose pod is being replaced rather
+	// RestartingHeader marks a 503 as a slice that is being replaced rather
 	// than warming from a cooldown. It never rides with WarmingHeader.
 	RestartingHeader = "X-Drift-Restarting"
 
 	// warmingMaxWait bounds the wait. A warm-up takes about twenty seconds; the
-	// platform gives up on a pod that is not ready after three minutes, and so
+	// platform gives up on a slice that is not ready after three minutes, and so
 	// does a command that has waited this long.
 	warmingMaxWait = 3 * time.Minute
 
-	// restoringMaxWait bounds the wait for a restore: the platform allows its pod
+	// restoringMaxWait bounds the wait for a restore: the platform allows the slice
 	// three minutes to be ready and the replay of the archive eight more, and a
 	// command that has waited this long has waited out both.
 	restoringMaxWait = 12 * time.Minute
@@ -86,7 +86,7 @@ func IsRestoring(resp *http.Response) bool {
 }
 
 // IsRestartingSlice reports whether a response is the platform saying the
-// slice's pod is being replaced: a 503 with X-Drift-Restarting, waited out like
+// slice is being replaced: a 503 with X-Drift-Restarting, waited out like
 // a warming slice but for an unrelated reason.
 func IsRestartingSlice(resp *http.Response) bool {
 	return resp != nil && resp.StatusCode == http.StatusServiceUnavailable && resp.Header.Get(RestartingHeader) == "1"

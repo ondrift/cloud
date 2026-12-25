@@ -1,9 +1,9 @@
 // link.go — `drift slice link list`.
 //
 // Slice-to-slice linking: grant the ACTIVE slice permission to call another of
-// your slices (e.g. an app slice → your own observability slice). The operator
-// records the link on both ends and re-renders both: the caller reaches the
-// target through its slice runtime, over an in-cluster path, and a function
+// your slices (e.g. an app slice → your own observability slice). The platform
+// records the link on both ends and updates both: the caller reaches the
+// target through its slice runtime, without leaving Drift, and a function
 // sees only a local URL for it. Nothing about the link widens the caller's
 // egress to the public internet.
 //
@@ -74,9 +74,9 @@ func getLinkCmd() *cobra.Command {
 		Use:   "link",
 		Short: "Link the active slice to another of your slices so it can call it",
 		Long: "Grant the active slice permission to reach another slice you own " +
-			"(e.g. an app → your own observability slice). The call travels " +
-			"in-cluster through the slice runtime; it never crosses the public " +
-			"internet, and everything else stays subject to your egress posture.\n\n" +
+			"(e.g. an app → your own observability slice). The call stays " +
+			"inside Drift and never crosses the public internet. Everything " +
+			"else stays subject to your egress posture.\n\n" +
 			"Links are declared as `links` in its edge block: `drift apply` " +
 			"adds the links it names and removes the ones it does not. `list` shows " +
 			"what is live.",

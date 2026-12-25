@@ -32,7 +32,7 @@ func resp401(body string) *http.Response {
 // the sentence beside it.
 //
 // This is the case that cost a rehearsal: a snapshot download spends its
-// step-up grant on the attempt that carries it, the operator then refuses for a
+// step-up grant on the attempt that carries it, the platform then refuses for a
 // wrong passphrase, and a blind retry re-sent the SPENT grant. The user was
 // told their proof of identity had already been used, which is true and is not
 // the reason, and the real refusal never reached them.
@@ -118,7 +118,7 @@ func TestIsApplicationRefusal_RestoresABodyLargerThanThePeek(t *testing.T) {
 }
 
 // The api states which route contract it speaks, in X-Drift-API-Version on every
-// control-plane reply, and the client decides what to do with it. Only the MAJOR
+// api reply, and the client decides what to do with it. Only the MAJOR
 // decides: a platform ahead of this binary means paths this binary knows may have
 // moved, so it says so once; the same major, an older one, or no statement at all
 // says nothing. Nothing is blocked or retried on the strength of the comparison.

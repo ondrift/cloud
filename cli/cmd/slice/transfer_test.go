@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// The offer view is the platform's wire shape, written by the operator
-// (routes/slice_transfer.go, transferView) and decoded here. A renamed field
+// The offer view is the platform's wire shape
+// (routes/slice_transfer.go, transferView), decoded here. A renamed field
 // would decode to its zero value with the endpoint answering perfectly — a price
 // of nothing, an empty sender — on the screen a person reads before accepting a
 // bill. This body is that shape, field for field.

@@ -13,7 +13,7 @@ import (
 
 // warmupPoll and warmupLimit bound the wait for a cooled slice to come back.
 // restoreLimit bounds it for a slice whose data was stored away as an archive,
-// which the platform bounds at three minutes for the pod and eight for the replay.
+// which the platform bounds at three minutes for the slice and eight for the replay.
 var (
 	warmupPoll   = 5 * time.Second
 	warmupLimit  = 3 * time.Minute

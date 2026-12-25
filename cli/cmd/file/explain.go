@@ -2,8 +2,8 @@ package file
 
 // explain.go — what a Driftfile BLOCK or ATTRIBUTE is, and what it may contain.
 //
-// `drift file explain atomic.backend.function` answers the question kubectl answers for
-// a manifest field: what it is, what it takes, and what goes inside it.
+// `drift file explain atomic.backend.function` answers, for that block: what it
+// is, what it takes, and what goes inside it.
 //
 // It renders project.DriftfileFormat, whose structure is read from the very
 // structs the Driftfile is decoded into, so what this prints is what the reader

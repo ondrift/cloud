@@ -2027,9 +2027,9 @@ var Edge edgeNS
 // Slice returns a client for calling another slice of the same owner that this
 // slice links to (e.g. an app slice → your own observability slice). Declare
 // the link under edge.links in the Driftfile, or add it with `drift slice link
-// add <name>`. The call travels in-cluster — no public hop — and carries this
-// slice's identity as a label (see CallerSlice). Returns an error at call time
-// if no link exists.
+// add <name>`. The call stays inside Drift and never crosses the public
+// internet. It carries this slice's identity as a label (see CallerSlice).
+// Returns an error at call time if no link exists.
 //
 //	resp, err := drift.Edge.Slice("c12").Post("/api/events", batch)
 func (edgeNS) Slice(name string) SliceClient { return SliceClient{name: name} }
@@ -2043,7 +2043,7 @@ func Slice(name string) SliceClient { return Edge.Slice(name) }
 // SliceClient calls a linked slice. Construct it with Edge.Slice(name).
 type SliceClient struct{ name string }
 
-// resolveURL builds the absolute in-cluster URL for path. The platform injects
+// resolveURL builds the absolute internal URL for path. The platform injects
 // the linked slice's internal base URL as DRIFT_LINK_<NAME>_URL when the link
 // is created; its absence means "not linked".
 func (s SliceClient) resolveURL(path string) (string, error) {
@@ -2110,7 +2110,7 @@ func (s SliceClient) Post(path string, body any) (*HTTPResponse, error) {
 // back is a claim and not a fact. Use it for logging, metrics and routing; never
 // as the thing that decides whether an operation is allowed.
 //
-// What the NetworkPolicy does and does not give you: it constrains WHICH slices
+// What a link does and does not give you: the platform constrains WHICH slices
 // can reach this one to the ones you linked, so the caller is one of yours. It
 // says nothing about WHICH of them is calling — so with two links, either can
 // present itself as the other, and any separation of duties resting on this
@@ -2129,7 +2129,7 @@ func CallerSlice(req Request) string {
 }
 
 // linkEnvName upper-cases a slice name and replaces every non-alphanumeric byte
-// with "_" — mirrors the operator's envSafe so DRIFT_LINK_<NAME>_URL matches.
+// with "_" — mirrors the platform's envSafe so DRIFT_LINK_<NAME>_URL matches.
 func linkEnvName(name string) string {
 	var b strings.Builder
 	for i := 0; i < len(name); i++ {

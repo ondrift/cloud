@@ -3,9 +3,9 @@
 // The runtime has a scheduler: work is admitted against a per-function memory
 // pool, the reservation is learned from the peak RSS of every invocation it has
 // reaped, workers are kept and retired as demand moves, and an invocation that
-// overruns is stopped rather than the pod being OOM-killed. All of it was
-// readable only as Prometheus gauges on the slice's ops port, which is
-// cluster-internal by design — so the person paying for it could not see it.
+// overruns is stopped rather than the whole slice running out of memory. All of
+// it is also gauges on the slice's ops port, which is internal to Drift by
+// design, so the person paying for the slice cannot read them there.
 //
 // This is the read that changes that. It answers one question: is my slice
 // holding what I booked, and is anything being refused.
@@ -40,7 +40,7 @@ type SchedulerPool struct {
 // SchedulerSlice is the slice-wide picture, which no single pool can give.
 //
 // BudgetBytes is the ceiling every concurrent invocation shares, derived from
-// the pod's own cgroup rather than from anything declared. It is the gate that
+// the slice's own memory ceiling rather than from anything declared. It is the gate that
 // refuses an invocation whose own pool still has room, and without it such a
 // refusal has no visible cause.
 type SchedulerSlice struct {
@@ -84,8 +84,8 @@ func FetchScheduler() (*Scheduler, error) {
 //
 // It is read from the slice's declared record, GET /ops/slice?name=, the one
 // `drift apply` and `drift plan` read. The slice enforces the same figures: the
-// platform projects them from that record (tier.QuotaConfigMap) into the quota
-// envelope it hands the slice, and serves the envelope to no client.
+// platform projects them from that record into the quota envelope it hands the
+// slice, and serves the envelope to no client.
 type Shape struct {
 	// Slots is each declared function slot's booking, in bytes.
 	Slots               []int
@@ -225,7 +225,7 @@ func printShapeSection(w io.Writer, e *Shape, price string) {
 //
 // This is the whole reason it is a function. Every limit in Drift is unlimited
 // at zero, so printing "0 MiB" would state the opposite of what it means: a
-// slice with no readable cgroup ceiling has NO gate, and reporting that as a
+// slice with no readable memory ceiling has NO gate, and reporting that as a
 // zero-byte budget reads as a slice that can run nothing.
 func bytesLabel(b int64) string {
 	if b <= 0 {

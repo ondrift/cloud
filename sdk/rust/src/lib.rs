@@ -2638,7 +2638,7 @@ pub mod edge {
     use crate::SliceClient;
 
     /// A client for another slice of the same owner that this slice links to
-    /// under `edge.links` in the Driftfile. The call travels in-cluster and
+    /// under `edge.links` in the Driftfile. The call stays inside Drift and
     /// carries this slice's identity (X-Drift-Slice) as a label when the
     /// runtime supplies one.
     pub fn slice(name: &str) -> SliceClient {
@@ -2740,11 +2740,9 @@ mod edge_tests {
     fn edge_slice_and_slice_resolve_the_same_link() {
         std::env::set_var(
             "DRIFT_LINK_EDGE_TEST_PEER_URL",
-            "http://canvas.drift-slice-alice-edge-test-peer.svc.cluster.local:8000/",
+            "http://edge-test-peer.internal:8000/",
         );
-        let want =
-            "http://canvas.drift-slice-alice-edge-test-peer.svc.cluster.local:8000/api/charge"
-                .to_string();
+        let want = "http://edge-test-peer.internal:8000/api/charge".to_string();
         assert_eq!(crate::edge::slice("edge-test-peer").url("/api/charge"), Ok(want.clone()));
         assert_eq!(crate::slice("edge-test-peer").url("/api/charge"), Ok(want));
     }

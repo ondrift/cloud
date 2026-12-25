@@ -71,7 +71,7 @@ func PromptForInputHidden(label string) string {
 // `--password-stdin` flags so the password never appears as a
 // CLI argument (which would expose it to `ps`, shell history, and
 // process-listing log surfaces). Standard pattern matched by gh,
-// docker login, kubectl, doctl, op. Returns the empty string on
+// docker login, doctl, op. Returns the empty string on
 // read error.
 func ReadPasswordFromStdin() string {
 	line, _ := stdinReader.ReadString('\n')
