@@ -165,7 +165,7 @@ func buildGoEntrypoint(buildDir string, e goEntry, sdk goSDK, binBase string) (s
 	}
 	if out, err := runToolchain(toolchainCmd{lang: "go", dir: buildDir, name: "go", args: []string{"build", "-o", binBase}, env: map[string]string{"GOOS": "linux", "CGO_ENABLED": "0"}}); err != nil {
 		return "", fmt.Errorf("go build error (%s): %w\n%s%s", e.handler, err, string(out),
-			handlerShapeHint(e.handler, string(out)))
+			handlerShapeHint(e, string(out)))
 	}
 	return filepath.Join(buildDir, binBase), nil
 }
@@ -216,7 +216,12 @@ func buildGoEntrypointIsolated(stage goStage, e goEntry, binBase string) (bin, f
 // user's signature is exactly what this package declines to do — `parse.go`
 // finds a callable by name and says outright that nothing here reads intent out
 // of source. This adds no parsing: it explains a failure that already happened.
-func handlerShapeHint(funcName, buildOutput string) string {
+//
+// It names the shapes THIS function can have and no other (goHandlerShapes): a
+// GET is called without a body and a DELETE with one, so showing both to both
+// sends half the readers to the next refusal.
+func handlerShapeHint(e goEntry, buildOutput string) string {
+	funcName := e.handler
 	// The compiler's own wording for "this call returns a different number of
 	// values than the caller destructures", and for a call to the handler with
 	// the wrong arguments. Anything else is a real build error in the user's
@@ -231,33 +236,78 @@ func handlerShapeHint(funcName, buildOutput string) string {
 	if !mismatch {
 		return ""
 	}
-	return fmt.Sprintf(`
+	shapes := goHandlerShapes(e)
+	if e.method == WorkerMethod {
+		return fmt.Sprintf(`
 ── the handler's shape ──────────────────────────────────────────────────────
 
-%[1]s does not match what a deployed function is called with. A Go handler this
-path can bind looks like one of:
+%s does not match how a Worker is started. Its handler looks like this, and
+runs until ctx is cancelled:
 
-    func %[1]s(req drift.Request) (int, string, any, map[string]string)
-    func %[1]s(body map[string]any, req drift.Request) (int, string, any, map[string]string)
-    func %[1]s(ctx context.Context, req drift.Request) (int, string, any, map[string]string)
-    func %[1]s(ctx context.Context, body map[string]any, req drift.Request) (int, string, any, map[string]string)
+    %s
+`, funcName, shapes[0])
+	}
 
-returning status, message, payload and headers. A handler that takes a
+	called := "without a body"
+	if isBodyMethod(e.method) {
+		called = "with the body first, and any type of yours can stand for map[string]any"
+	}
+	kind := strings.ToUpper(e.method)
+	if e.method == QueueMethod {
+		kind = "queue"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, `
+── the handler's shape ──────────────────────────────────────────────────────
+
+%s does not match what a deployed function is called with. A %s function is
+called %s:
+
+`, funcName, kind, called)
+	for _, shape := range shapes {
+		fmt.Fprintf(&b, "    %s\n", shape)
+	}
+	b.WriteString("\nIt returns status, message, payload and headers.")
+	if len(shapes) > 1 {
+		b.WriteString(` A handler that takes a
 context.Context first is given the call's context, which is cancelled when the
-call's time is up.
+call's time is up.`)
+	}
+	fmt.Fprintf(&b, `
 
-IF YOURS RETURNS A drift.Response — the shape drift.Run takes — it is not wrong,
-it is a different convention, and this path binds the one above. Wrap it and
-name the wrapper in the Driftfile's `+"`handler:`"+`:
+IF YOURS RETURNS A drift.Response, the shape drift.Run takes, it is not wrong: it
+is a different convention, and a deploy binds the one above. Wrap it, and name
+the wrapper as the function's `+"`handler`"+` in the Driftfile:
 
-    func %[1]s(req drift.Request) (int, string, any, map[string]string) {
+    %s {
         r := yourHandler(req)
         return r.Status, r.Message, r.Payload, r.Headers
     }
 
 The two carry the same four values, so the wrapper is the unpacking and nothing
 else.
-`, funcName)
+`, shapes[0])
+	return b.String()
+}
+
+// goHandlerShapes is every signature the entry point generated for e can call,
+// the plainest first. Its owner is functionMainTemplate: a body for the methods
+// that carry one, and no context for a stream.
+func goHandlerShapes(e goEntry) []string {
+	if e.method == WorkerMethod {
+		return []string{"func " + e.handler + "(ctx context.Context) error"}
+	}
+	params := "req drift.Request"
+	if isBodyMethod(e.method) {
+		params = "body map[string]any, " + params
+	}
+	shape := func(params string) string {
+		return "func " + e.handler + "(" + params + ") (int, string, any, map[string]string)"
+	}
+	if e.stream != "" {
+		return []string{shape(params)}
+	}
+	return []string{shape(params), shape("ctx context.Context, " + params)}
 }
 
 // copyGoSourceFiles copies the top-level Go source files plus
