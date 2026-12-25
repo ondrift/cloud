@@ -25,7 +25,7 @@ type SliceEntry struct {
 	Tier             string `json:"tier"`
 	MonthlyCostCents int    `json:"monthly_cost_cents"`
 
-	// CooledAt is set while the platform has scaled the slice's pod to zero for want
+	// CooledAt is set while the platform has the slice stopped for want
 	// of requests, and WarmingAt while it is coming back. Both are absent on a
 	// running slice.
 	CooledAt  *time.Time `json:"cooled_at,omitempty"`
@@ -126,8 +126,8 @@ func PriceLabel(tier string, cents int) string {
 // scanned or piped. The platform sorts for the same reason wherever it names one
 // of these sets in a refusal.
 //
-// Values are printed RAW. These are not Kubernetes labels and never reach
-// cluster metadata, so `client=bakkerij & zn.` is a legal value and quoting or
+// Values are printed RAW. These are free text that nothing on the platform reads
+// as configuration, so `client=bakkerij & zn.` is a legal value and quoting or
 // escaping it here would show the tenant something they did not type.
 func LabelsLine(labels map[string]string) string {
 	if len(labels) == 0 {
@@ -146,7 +146,7 @@ func LabelsLine(labels map[string]string) string {
 	return strings.Join(parts, "  ")
 }
 
-// cooledNote says, after a slice's price, that its pod is scaled to zero for want
+// cooledNote says, after a slice's price, that it is stopped for want
 // of requests. It is a plain statement and a pointer to the command that undoes it.
 func cooledNote(s SliceEntry) string {
 	state := ""

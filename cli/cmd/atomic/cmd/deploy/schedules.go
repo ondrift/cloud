@@ -5,9 +5,9 @@
 //
 // There are two ways to register a schedule with a slice, and only one of them
 // is metered. A schedule posted to the api's `/ops/trigger/register` proxies
-// straight through to the slice — the operator never sees it, so
+// straight through to the slice — the platform never sees it, so
 // `enforceScheduleLimit` never runs. The deploy artifact's `Triggers` field goes
-// through the operator, which counts the new schedules, checks them against the
+// through the platform, which counts the new schedules, checks them against the
 // slice's envelope, and only then registers. The CLI has no command that posts
 // a schedule to the first route.
 //

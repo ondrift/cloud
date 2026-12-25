@@ -204,7 +204,7 @@ func doRequest(ctx context.Context, client *http.Client, method, url string, bod
 	// asked — and re-sends whatever single-use credential the request carried.
 	//
 	// That is not theoretical. A snapshot download spends a step-up grant on the
-	// attempt that carries it; the operator then refuses for a wrong passphrase,
+	// attempt that carries it; the platform then refuses for a wrong passphrase,
 	// this retried with the SPENT grant, and the user was told their proof of
 	// identity had "already been used" instead of that their passphrase was
 	// wrong. The real refusal never reached them.

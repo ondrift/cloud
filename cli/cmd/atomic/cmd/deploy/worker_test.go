@@ -188,7 +188,7 @@ func TestWorker_HasNoTriggersAndNoProtocol(t *testing.T) {
 
 	f := BackendFunc{Spec: FunctionSpec{Name: WorkerKey("sequencer"), Handler: "Sequencer"}}
 	if got := triggersFor(f); len(got) != 0 {
-		t.Errorf("a Worker was given triggers %+v; the operator refuses a Worker carrying one", got)
+		t.Errorf("a Worker was given triggers %+v; the platform refuses a Worker carrying one", got)
 	}
 	if got := slotProtocol(WorkerMethod, "go"); got != "" {
 		t.Errorf("a Worker declared protocol %q; it reads no envelopes", got)
@@ -230,9 +230,9 @@ func TestDeclarationDigest_IncludesWorkers(t *testing.T) {
 	}
 }
 
-// What the operator is sent for a Worker: method `worker`, the Worker's name, Go,
+// What the platform is sent for a Worker: method `worker`, the Worker's name, Go,
 // no triggers and no protocol, through the same sink a Function uses.
-func TestOperatorSink_SendsAWorkerAsMethodWorker(t *testing.T) {
+func TestUploadSink_SendsAWorkerAsMethodWorker(t *testing.T) {
 	var meta map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/ops/atomic" {
@@ -270,12 +270,12 @@ func TestOperatorSink_SendsAWorkerAsMethodWorker(t *testing.T) {
 	}
 	spec := FunctionSpec{Name: WorkerKey("sequencer"), Handler: "Sequencer", Secrets: []string{"LEDGER_KEY"}}
 	method, name := spec.Wire()
-	if err := operatorSink(FuncArtifact{
+	if err := uploadSink(FuncArtifact{
 		Name: name, Method: method, Language: "go", Backend: "default",
 		Secrets: spec.Secrets, Triggers: triggersFor(BackendFunc{Spec: spec}),
 		Digest: "d", SourcePath: bin,
 	}); err != nil {
-		t.Fatalf("operatorSink: %v", err)
+		t.Fatalf("uploadSink: %v", err)
 	}
 
 	for key, want := range map[string]any{"method": "worker", "name": "sequencer", "language": "go", "protocol": ""} {

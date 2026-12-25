@@ -104,7 +104,7 @@ func ZipFolder(folderPath string) (*bytes.Buffer, error) {
 		}
 
 		// If file, copy contents into zip writer
-		// #nosec G122 -- snapshot/runner dir is operator-controlled (created by the slice/operator inside its own staging dirs); never user-writable, no symlink TOCTOU risk.
+		// #nosec G122 -- snapshot/runner dir is platform-controlled (created by the slice/platform inside its own staging dirs); never user-writable, no symlink TOCTOU risk.
 		if !info.IsDir() {
 			f, err := os.Open(path) // #nosec G122 G304 -- false-positive: see the cross-repo audit baseline; this site has been reviewed.
 			if err != nil {

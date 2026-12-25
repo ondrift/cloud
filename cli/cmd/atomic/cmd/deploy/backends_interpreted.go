@@ -22,7 +22,7 @@ import (
 // interpretedLang carries the per-language bits the generic deployer needs.
 // The import module is derived generically (file basename minus extension).
 type interpretedLang struct {
-	label   string                                                      // operator language label
+	label   string                                                      // platform language label
 	exts    map[string]bool                                             // source extensions
 	install func(absFolder, stageDir string) error                      // copy manifest + install deps into stageDir
 	wrapper func(stageDir, sourceModule, funcName, method string) error // write the per-function wrapper
@@ -118,7 +118,7 @@ func DeployInterpretedBackend(el Backend, digest string, out io.Writer) ([]strin
 			return succeeded, nil, fmt.Errorf("%s: archive: %w", f.MethodPath(), terr)
 		}
 
-		serr := sendSourceToOperator(FuncArtifact{
+		serr := sendToSink(FuncArtifact{
 			Name: name, Method: method, Language: lg.label, Auth: f.Spec.Auth,
 			Backend: el.Name, Stream: f.Spec.Stream, Response: f.Spec.Response,
 			Secrets:  f.Spec.Secrets,

@@ -114,14 +114,14 @@ func ordersFlow() FunctionSpec {
 
 // The control: a function that is code is sent exactly as it was before flows,
 // with no key a platform that predates them would log as unknown.
-func TestOperatorSink_CodeCarriesNoFlowKeys(t *testing.T) {
+func TestUploadSink_CodeCarriesNoFlowKeys(t *testing.T) {
 	p := withFlowPlatform(t, 0, "")
 	bin := t.TempDir() + "/app"
 	if err := os.WriteFile(bin, []byte("binary"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := operatorSink(FuncArtifact{Name: "hello", Method: "get", Language: "go", Backend: "default", SourcePath: bin}); err != nil {
+	if err := uploadSink(FuncArtifact{Name: "hello", Method: "get", Language: "go", Backend: "default", SourcePath: bin}); err != nil {
 		t.Fatal(err)
 	}
 	got := p.only(t)

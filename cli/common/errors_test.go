@@ -39,12 +39,12 @@ func TestAPIError_StatusMessages(t *testing.T) {
 		{"500 with detail", APIError{Op: "deploy", Status: 500, Detail: "db down"}, "db down"},
 		{"500 no detail", APIError{Op: "deploy", Status: 500}, "having trouble"},
 		// A 5xx whose body carries the platform's own sentence prints that
-		// sentence: the edge relays the operator's refusal verbatim so the
+		// sentence: the edge relays the platform's refusal verbatim so the
 		// caller can tell a try-again from a real failure, and answering it
 		// with the maintenance message would be false there. A 5xx with no
 		// sentence in its body is a maintenance window and gets the one
 		// maintenance message.
-		{"502 with detail", APIError{Op: "deploy", Status: 502, Detail: "operator unreachable"}, "operator unreachable"},
+		{"502 with detail", APIError{Op: "deploy", Status: 502, Detail: "the slice is unreachable"}, "the slice is unreachable"},
 		{"503 with detail", APIError{Op: "deploy", Status: 503, Detail: "payments is unreachable: the wallet was not closed and nothing was deleted"}, "nothing was deleted"},
 		{"504 with detail", APIError{Op: "deploy", Status: 504, Detail: "the platform did not answer in time"}, "did not answer in time"},
 		{"503 no detail", APIError{Op: "deploy", Status: 503}, "temporarily unavailable"},
@@ -203,8 +203,8 @@ func TestTransportError_SessionExpired(t *testing.T) {
 
 // TestAPIError_UnavailableIsNotABrokenPlatform — 502/503/504 mean Drift cannot
 // answer right now, which is a different user action (wait) from a 500 (report
-// it). The message must also not name the component: a database, a rollout and
-// a chart apply are the same event from outside.
+// it). The message must also not name the component: a database, an upgrade and
+// a configuration change are the same event from outside.
 func TestAPIError_UnavailableIsNotABrokenPlatform(t *testing.T) {
 	for _, code := range []int{502, 503, 504} {
 		got := (&APIError{Status: code, Op: "list slices"}).Error()
@@ -242,7 +242,7 @@ func TestMaintenanceMessage_NeverAdvisesLoggingOut(t *testing.T) {
 	}
 }
 
-// THE regression. The operator refuses with http.Error, so a refusal goes out as
+// THE regression. The platform refuses with http.Error, so a refusal goes out as
 // text/plain and the api forwards it verbatim: a second free slice answers 409
 // with the body below. Parsing only JSON discarded that, and the user saw "that
 // conflicts with existing state" — which names no rule, suggests nothing to do,
@@ -297,7 +297,7 @@ func TestAPIError_AConflictCarriesACodeLikeEveryOtherStatus(t *testing.T) {
 //
 // DRIFT-1005 is documented as "Nothing you changed caused it", pointing at
 // status.ondrift.eu. For a 502 both sentences are routinely false: a resize
-// restarts the slice's pod, so a deploy issued seconds later hits a runner that
+// restarts the slice, so a deploy issued seconds later hits a runner that
 // is gone — the user caused it, from the same terminal, and the status page
 // shows every component green. message() already told these apart; the code did
 // not, so the explain text contradicted the message beside it.

@@ -49,7 +49,7 @@ atomic {
 `
 
 // A worker block parses into a spec booked as `worker:<name>`, carrying the
-// handler, the backend directory, the secrets and the env the operator is sent,
+// handler, the backend directory, the secrets and the env the platform is sent,
 // and nothing a Function has that a Worker cannot. Its booking is in the shape.
 func TestWorkerSpecs_ParseTheWorkerBlocks(t *testing.T) {
 	path := workerProject(t, workerDriftfile)
@@ -67,7 +67,7 @@ func TestWorkerSpecs_ParseTheWorkerBlocks(t *testing.T) {
 		t.Errorf("the Worker is booked as %q (IsWorker=%v), want worker:sequencer", f.Name, f.IsWorker())
 	}
 	if method, name := f.Wire(); method != "worker" || name != "sequencer" {
-		t.Errorf("the operator is sent method %q and name %q, want worker and sequencer", method, name)
+		t.Errorf("the platform is sent method %q and name %q, want worker and sequencer", method, name)
 	}
 	if f.Handler != "Sequencer" || f.Dir != filepath.Join(m.BaseDir(), "atomic") {
 		t.Errorf("handler %q in %s, want Sequencer in the default backend", f.Handler, f.Dir)

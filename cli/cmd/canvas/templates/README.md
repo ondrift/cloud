@@ -19,7 +19,7 @@ That protects against disk theft or an unauthorized backup restore. It does
 itself holds the decryption key in memory to serve your app's own requests,
 same as any server holding the keys to its own database.
 
-If your app needs the stronger guarantee — the Slice operator can't make
+If your app needs the stronger guarantee — Drift can't make
 sense of the data even with full access to it — the data has to be
 encrypted before it ever reaches the Slice, under a key the Slice never
 sees. `e2ee.js` is that: a thin wrapper over `globalThis.crypto.subtle`

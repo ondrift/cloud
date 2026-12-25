@@ -3,7 +3,7 @@
 //
 // The api's paths are a public contract held by a CLI that people install and
 // upgrade on their own schedule. The api states which version of that contract it
-// serves in X-Drift-API-Version on every control-plane reply, and this file is the
+// serves in X-Drift-API-Version on every reply of its own, and this file is the
 // client's half. It follows the Driftfile format's shape (driftfile.go): the
 // server states, the client decides.
 //
@@ -40,7 +40,7 @@ import (
 // new set raises this one.
 const ImplementedRouteContract = 1
 
-// APIVersionHeader carries the api's route-contract major on every control-plane
+// APIVersionHeader carries the api's route-contract major on every api
 // reply, including the 401 and the 404 a client holding the wrong route set gets.
 const APIVersionHeader = "X-Drift-API-Version"
 

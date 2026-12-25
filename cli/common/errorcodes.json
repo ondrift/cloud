@@ -81,8 +81,8 @@
     {
       "code": "DRIFT-1012",
       "key": "platform-unavailable",
-      "meaning": "The platform was briefly unavailable — a restart, a rollout, or something reshaping the slice underneath the request.",
-      "remedy": "Wait a few seconds and run it again. Unlike DRIFT-1005 this CAN be something you just did: a resize restarts the slice's pod, so a deploy issued seconds after one hits a runner that is no longer there. If two commands were in flight at once, that is the likely story. status.ondrift.eu will usually show every component green, because nothing is broken.",
+      "meaning": "The platform was briefly unavailable: a restart, an upgrade, or something reshaping the slice underneath the request.",
+      "remedy": "Wait a few seconds and run it again. Unlike DRIFT-1005 this CAN be something you just did: a resize restarts the slice, so a deploy issued seconds after one can arrive while the slice is still coming back. If two commands were in flight at once, that is the likely story. status.ondrift.eu will usually show every component green, because nothing is broken.",
       "command": ""
     },
     {
@@ -96,7 +96,7 @@
       "code": "DRIFT-1014",
       "key": "throttled",
       "meaning": "The platform is limiting how often you can do this, and the limit clears by itself.",
-      "remedy": "Wait for the time the message names, then run it again. Nothing needs freeing or buying: this is a rate limit, not a quota, and resizing a slice does not lift it. Logins and signups are limited per address, control-plane calls per account each minute, restarts per slice, and transfer offers per account each day. A retry before the time is up is refused again.",
+      "remedy": "Wait for the time the message names, then run it again. Nothing needs freeing or buying: this is a rate limit, not a quota, and resizing a slice does not lift it. Logins and signups are limited per address, requests to the Drift API per account each minute, restarts per slice, and transfer offers per account each day. A retry before the time is up is refused again.",
       "command": ""
     },
     {

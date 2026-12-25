@@ -8,7 +8,7 @@ package project
 //
 // The composite string IS the booking key, and it is spoken by three things
 // outside this binary: the slice composes it as lower(method) + ":" + route and
-// looks it up exactly, the operator renders the same string into the slice's
+// looks it up exactly, the platform renders the same string into the slice's
 // budget envelope, and the slice parses it back. A key the pool map does not
 // hold is NOT refused — the lookup falls back to the shared pool, with no log
 // line and no metric — so this composition has to agree with the slice's byte

@@ -13,7 +13,7 @@ import (
 	"github.com/ondrift/cloud/cli/common"
 )
 
-// The operator's 409 bodies, byte for byte as applyResize encodes them (a map,
+// The platform's 409 bodies, byte for byte as applyResize encodes them (a map,
 // so the keys come out sorted). The slice is `lab`.
 const (
 	// Takes a deployed slot away. confirm_slice_name is the slice's NAME.

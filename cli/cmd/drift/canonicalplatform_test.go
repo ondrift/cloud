@@ -131,8 +131,8 @@ func silenced(t *testing.T, fn func()) {
 // The source guard proves no file names an older spelling. This proves the other
 // half: the method and path each command sends is one the platform serves, which
 // a spelling that is merely absent from the source does not show. It stands in
-// for a run against a cluster, which is the check that a real platform answers
-// the same.
+// for a run against a real platform, which is the check that one answers the
+// same.
 func TestCommandsReachAPlatformThatServesOnlyTheCanonicalRoutes(t *testing.T) {
 	for _, c := range []struct {
 		name string

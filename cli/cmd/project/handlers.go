@@ -69,7 +69,7 @@ func FunctionSpecs(m *Manifest) []atomic_cmd.FunctionSpec {
 //
 // A Worker is a slot whose method is `worker`, so its spec is a FunctionSpec named
 // by its booking key, `worker:<name>`. Wire splits that into the method and name
-// the operator takes, the digest, the collision check, the reference check and
+// the platform takes, the digest, the collision check, the reference check and
 // the idle report all read it as they read a Function's, and IsWorker is what the
 // build reads to give it the Worker entry point instead of a Function's. A Worker has
 // no gate, stream, reply shape or schedule: nothing calls it.

@@ -66,7 +66,7 @@ func TestPassphraseRefused_OnlyEverOn401(t *testing.T) {
 }
 
 // The passphrase goes in a HEADER, and the name must be the one the api reads.
-// A mismatch here is silent: the header is simply not forwarded, the operator
+// A mismatch here is silent: the header is simply not forwarded, the platform
 // seals under the platform's key, and the tenant is told their archive is
 // protected by a passphrase that reached nothing.
 func TestSnapshotPassphraseHeader_MatchesTheEdge(t *testing.T) {

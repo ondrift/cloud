@@ -69,7 +69,7 @@ func restarting(retryAfter string) *http.Response {
 	return &http.Response{StatusCode: http.StatusServiceUnavailable, Header: h, Body: io.NopCloser(strings.NewReader("{}"))}
 }
 
-// A slice whose pod is being replaced is waited out exactly like a warming one:
+// A slice that is being replaced is waited out exactly like a warming one:
 // the platform's Retry-After, the same bound, and its own one-line notice.
 func TestWaitWhileWarming_WaitsOutARestartingSlice(t *testing.T) {
 	pauses, out := noWaiting(t)

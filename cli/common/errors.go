@@ -104,7 +104,7 @@ type APIError struct {
 	// response's Retry-After header, or zero when it sent none.
 	//
 	// It is what tells a THROTTLE from a QUOTA. Both are a 429 and their remedies
-	// are opposite: a throttle (too many logins, too many control-plane calls in a
+	// are opposite: a throttle (too many logins, too many API calls in a
 	// minute, a restart inside its cooldown) clears by itself, while a quota stays
 	// until something is freed or the slice is resized. The platform sends
 	// Retry-After on every throttle and on no quota, so its presence is the whole
@@ -188,10 +188,9 @@ const SessionRevokedMessage = "your session was ended on purpose: a refresh arri
 // path that produced this used to advise re-authenticating, which was worse
 // than useless: auth needs the same platform, so a user who followed it
 // logged out and could not get back in, turning a wait into a lockout. And
-// nothing whatsoever about which component is unavailable — a database, a
-// rollout and a chart apply are all the same event from outside, and naming
-// the internals leaks the architecture without helping anyone
-// (philosophy.md: "No Kubernetes leakage").
+// nothing whatsoever about which component is unavailable — a database, an
+// upgrade and a configuration change are all the same event from outside, and
+// naming the internals leaks the architecture without helping anyone.
 const MaintenanceMessage = "Drift is temporarily unavailable — most likely brief maintenance. " +
 	"Your login is still valid; nothing to do but try again in a few minutes."
 
@@ -279,7 +278,7 @@ func (e *APIError) code() string {
 	//
 	// DRIFT-1005's documented remedy says "Nothing you changed caused it" and
 	// sends the reader to status.ondrift.eu. For an unavailable platform both
-	// sentences are routinely FALSE: a resize restarts the slice's pod, so a
+	// sentences are routinely FALSE: a resize restarts the slice, so a
 	// deploy issued seconds later hits a runner that is gone — the user caused
 	// it, from the same terminal, and every component on the status page is
 	// green. Observed on alpha in exactly that order.
@@ -389,7 +388,7 @@ func (e *APIError) message() string {
 	// and theirs to be spared (philosophy.md: no infrastructure leakage).
 	//
 	// A body that DOES carry the platform's sentence is the platform speaking
-	// on purpose — the edge relays the operator's refusal verbatim so the
+	// on purpose — the edge relays the platform's refusal verbatim so the
 	// caller can tell a try-again from a real failure — and that sentence is
 	// what reaches the person, not the maintenance message.
 	case e.Status == http.StatusBadGateway ||
@@ -771,7 +770,7 @@ func extractDetail(body []byte) string {
 // detailForStatus is extractDetail plus the case it was missing: on a CLIENT
 // error, a non-JSON body is the reason itself.
 //
-// The operator renders a refusal with http.Error, so it goes out as text/plain
+// The platform renders a refusal with http.Error, so it goes out as text/plain
 // and the api forwards it verbatim — a second free slice really does answer 409
 // with the body `the free tier is one slice per account, and you already have
 // one. …`. Reading only JSON discarded that and left the user with "that
@@ -810,7 +809,7 @@ func detailForStatus(status int, body []byte) string {
 // carries, or "" for any body that has none.
 //
 // A refused resize answers with `{"error": "...", "violations": [{resource, used,
-// new_limit}]}` — the operator computes exactly which limit would drop below
+// new_limit}]}` — the platform computes exactly which limit would drop below
 // current usage. Rendering it is what tells a person WHAT the resize would
 // shrink below; the summary alone leaves them guessing at which number to raise.
 //

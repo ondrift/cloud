@@ -273,8 +273,8 @@ func declaredFunctions(cfg map[string]any) []declaredFunction {
 	return out
 }
 
-// resizeRefusal is the answerable half of a 409, in the operator's shape
-// (applyResize in the platform's operator routes). One refusal can carry both
+// resizeRefusal is the answerable half of a 409, in the platform's shape
+// (applyResize in the platform's routes). One refusal can carry both
 // questions at once, the price and the removal, and each is answered on its own.
 type resizeRefusal struct {
 	Error       string `json:"error"`
@@ -345,7 +345,7 @@ func postResize(payload map[string]any) (ok bool, refusal *resizeRefusal, err er
 		}
 	}
 	// Anything else is a failure like any other, and the renderer reports it: the
-	// api relays the operator's own reason, which is the detail it keeps.
+	// api relays the platform's own reason, which is the detail it keeps.
 	return false, nil, common.NewAPIError("resize slice", resp.StatusCode, resp.Header, raw)
 }
 

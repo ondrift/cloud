@@ -17,7 +17,7 @@ package common
 // made the screen worse rather than better.
 //
 // The health comes from the api's own status feed, the one status.ondrift.eu
-// shows. The api composes it from its downstreams' readiness, so a 5xx from an
+// shows. The api composes it from what its downstreams answer, so a 5xx from an
 // unwell service behind the api is named by it. When the api itself does not
 // answer, neither does the feed, and that ends in silence like every other
 // failure here.

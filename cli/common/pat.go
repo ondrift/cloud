@@ -15,7 +15,7 @@ package common
 //
 // # It is EXCHANGED, not sent
 //
-// The token itself never reaches a control-plane route. It is swapped at
+// The token itself never reaches an ordinary api route. It is swapped at
 // /token/exchange for an ordinary short-lived access token carrying the scopes it
 // was minted with, and that is what every request afterwards carries. Two things
 // follow, and both are the point:

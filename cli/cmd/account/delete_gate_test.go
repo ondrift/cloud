@@ -299,7 +299,7 @@ func TestARefusedRefundPrintsThePlatformSentenceAndExitsNonZero(t *testing.T) {
 	}
 }
 
-// The operator's OTHER refusal is a 503, payments unreachable, which the edge
+// The platform's OTHER refusal is a 503, payments unreachable, which the edge
 // relays verbatim precisely so the caller can tell a try-again from a real
 // failure. That sentence must reach the person too — answering it with the
 // maintenance message would tell them nothing was wrong when nothing was

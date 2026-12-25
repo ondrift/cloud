@@ -62,7 +62,7 @@ func (m *model) deleteLines() []string {
 	}
 }
 
-// deleteSliceByName calls the control-plane delete endpoint for one slice.
+// deleteSliceByName calls the api's delete endpoint for one slice.
 func deleteSliceByName(name string) error {
 	resp, err := common.DoRequest(http.MethodDelete,
 		common.APIBaseURL+"/ops/slice?name="+url.QueryEscape(name), nil)

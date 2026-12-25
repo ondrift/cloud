@@ -41,7 +41,7 @@ func concurrencyBackend(t *testing.T, lang string, handlers ...string) string {
 
 // A concurrent Function, declared either way, must be Go, buffered and reached
 // over HTTP. Each refusal happens in BuildBackends, before anything is staged
-// or built, carries the operator's own 400 text naming the declaration as it
+// or built, carries the platform's own 400 text naming the declaration as it
 // was written, and names the Function.
 func TestBuildBackends_RefusesAConcurrencyTheSliceCannotHonour(t *testing.T) {
 	for name, tc := range map[string]struct {
@@ -76,7 +76,7 @@ func TestBuildBackends_RefusesAConcurrencyTheSliceCannotHonour(t *testing.T) {
 					"would not report it before deploying anything: %v", err)
 			}
 			if !strings.Contains(err.Error(), tc.want) {
-				t.Errorf("the refusal is not the operator's text:\n got %v\nwant %s", err, tc.want)
+				t.Errorf("the refusal is not the platform's text:\n got %v\nwant %s", err, tc.want)
 			}
 			if !strings.Contains(err.Error(), tc.spec.Name) {
 				t.Errorf("the refusal does not name the function: %v", err)
@@ -155,7 +155,7 @@ func TestMaxFunctionConcurrencyIsTheSchemasMaximum(t *testing.T) {
 
 // --- the metadata ------------------------------------------------------------
 
-// sentMetadata runs operatorSink against a stand-in API and returns the
+// sentMetadata runs uploadSink against a stand-in API and returns the
 // metadata part it posted.
 func sentMetadata(t *testing.T, a FuncArtifact) map[string]any {
 	t.Helper()
@@ -188,18 +188,18 @@ func sentMetadata(t *testing.T, a FuncArtifact) map[string]any {
 		t.Fatal(err)
 	}
 	a.SourcePath = bin
-	if err := operatorSink(a); err != nil {
-		t.Fatalf("operatorSink: %v", err)
+	if err := uploadSink(a); err != nil {
+		t.Fatalf("uploadSink: %v", err)
 	}
 	return meta
 }
 
-// The operator sink carries `concurrent: true` for a concurrent Function and omits
+// The upload sink carries `concurrent: true` for a concurrent Function and omits
 // it otherwise, so a Function that is not concurrent is sent exactly the metadata
 // it always was. It never sends a count: the slice decides the number.
 func TestSinks_CarryConcurrentOnlyWhenTrue(t *testing.T) {
 	for name, sink := range map[string]func(*testing.T, FuncArtifact) map[string]any{
-		"operatorSink": sentMetadata,
+		"uploadSink": sentMetadata,
 	} {
 		t.Run(name, func(t *testing.T) {
 			art := FuncArtifact{Name: "rpc", Method: "post", Language: "go", Backend: "evm"}

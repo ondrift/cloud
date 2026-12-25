@@ -5,7 +5,7 @@
 // <script type="module">.
 //
 // Backbone encrypts everything it stores at rest (NoSQL, Blobs, Queues, SQL)
-// under a per-slice key the Slice operator never sees in the clear on disk —
+// under a per-slice key that Drift never sees in the clear on disk —
 // but the Slice process itself still holds that key in memory to serve your
 // app's own requests. If your app needs a stronger guarantee — the person
 // running the Slice can't make sense of the data even with full access to
@@ -56,8 +56,8 @@ export function b64ToBytes(b64) {
 // A fresh 256-bit content key, hex-encoded. Generate this client-side and
 // never send it to your Slice — distribute it out-of-band instead (an
 // invite-link URL fragment, a QR code, etc.). Anyone who has this key can
-// read everything encrypted under it; anyone who doesn't, including the
-// Slice operator, sees only opaque ciphertext.
+// read everything encrypted under it; anyone who doesn't, including
+// Drift, sees only opaque ciphertext.
 export function generateKey() {
   const k = new Uint8Array(32);
   globalThis.crypto.getRandomValues(k);

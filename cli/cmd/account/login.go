@@ -12,7 +12,7 @@
 //   - --password-stdin       — `echo $PASS | drift account login -u alice
 //     --password-stdin`. The password never appears as a process
 //     argument; doesn't show up in `ps`, shell history, or
-//     process-listing logs. The pattern gh / docker login / kubectl /
+//     process-listing logs. The pattern gh / docker login /
 //     doctl / op all use. Recommended for CI.
 //   - --password (-p)        — kept for backward compatibility but
 //     prints a deprecation warning. The password ends up in shell

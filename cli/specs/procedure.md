@@ -117,8 +117,9 @@ Each is pinned by a test; read it before you change the rule.
   and ignores any other prefix, so an `sdk/` tag is never offered as the CLI's next version.
 - **The Go install path follows the major** (`CLIInstallPath`). The module is on v0 and carries
   no suffix.
-- **Nothing a user reads names Kubernetes.** Output, help, errors and the text the CLI generates
-  into a user's project say instance, slice and platform.
+- **Nothing a user reads names what the platform runs on.** Output, help, errors and the text the
+  CLI generates into a user's project say instance, slice and platform.
+  `TestNothingTheCLISaysNamesWhatThePlatformRunsOn` holds the help and the error codes to it.
 
 ## How it relates to the SDK
 

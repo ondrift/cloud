@@ -22,7 +22,7 @@ import (
 // and links per function.
 //
 // It also reports whether the resolved SDK answers the start probe, so the
-// caller can declare it to the operator.
+// caller can declare it to the platform.
 func buildGo(absFolder string, spec FunctionSpec) (string, bool, error) {
 	_, name := spec.Wire()
 	stage, err := buildGoBackendStage(absFolder, name)
@@ -59,7 +59,7 @@ type goSDK struct {
 	genmain bool
 	// probe reports whether the linked genmain answers the start probe
 	// (DRIFT_INVOKE=probe1): it says hello and exits before reading a request.
-	// A deploy declares `probe: 1` to the operator only when this is true, so
+	// A deploy declares `probe: 1` to the platform only when this is true, so
 	// an SDK from before the probe existed is never asked to answer one.
 	probe bool
 }

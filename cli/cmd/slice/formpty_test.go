@@ -150,7 +150,7 @@ func TestFormAnswersAPriceRefusalWithoutLeavingTheScreen(t *testing.T) {
 	f.onSubmit = func(shape declaredShape, name string) (bool, error) {
 		attempts++
 		if attempts == 1 {
-			// What the operator answers a first, unacknowledged attempt with.
+			// What the platform answers a first, unacknowledged attempt with.
 			f.status = "This resize moves what you pay, from EUR 4.05 to EUR 1.28 a month. " +
 				"Press Apply again to agree to it."
 			f.createNode.label = "Agree to EUR 1.28/mo and apply"

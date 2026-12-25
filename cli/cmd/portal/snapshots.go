@@ -132,7 +132,7 @@ func (m *model) sliceSummaryCards() []statCard {
 	used, limit := "—", "—"
 	usage := "—"
 	// "used" is footprintBytes: your code's actual non-reclaimable memory —
-	// NOT raw cgroup usage, which is dominated by page cache (your own
+	// NOT raw memory usage, which is dominated by page cache (your own
 	// NoSQL/blob/SQL data sitting in RAM for speed) on anything that's
 	// touched real data. Page cache costs nothing to hold, vanishes
 	// instantly under pressure, and isn't something your code controls or
@@ -142,7 +142,7 @@ func (m *model) sliceSummaryCards() []statCard {
 	usedBytes := rt.footprintBytes()
 	used = mib(usedBytes)
 	// "limit" is the Driftfile-declared function_memory — what the user
-	// actually configured and is billed for — NOT the pod's real cgroup
+	// actually configured and is billed for — NOT the slice's real memory
 	// ceiling. The platform pads the real ceiling with its own runtime
 	// headroom (e.g. compiled functions get an invisible allowance to boot),
 	// which the user never declared and was never meant to see; showing that

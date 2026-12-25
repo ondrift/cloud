@@ -11,13 +11,13 @@
 //   - the BUILD digest — handler code, trigger comments, dependency manifests,
 //     plus the backend grouping. FunctionDigest and BackendDigest.
 //   - the DECLARATION digest — everything the Driftfile entry tells the
-//     operator: the gate, the secrets, the env, the reply shape, the stream mode
+//     platform: the gate, the secrets, the env, the reply shape, the stream mode
 //     and the declared `cron`. DeclarationDigest.
 //
 // # Why the declaration is in here, when it once deliberately was not
 //
 // This file used to say: "It deliberately does NOT hash the Driftfile entry.
-// Changing a function's gate or its secrets changes what the operator is told,
+// Changing a function's gate or its secrets changes what the platform is told,
 // not what is built, and both are sent on every deploy — so a manifest-only edit
 // must not force a rebuild of code that did not change."
 //
@@ -56,7 +56,7 @@ import (
 // digests written by an older CLI — every function re-deploys exactly once.
 //
 // v2 folds the DECLARATION in beside the source, so a change to the file alone
-// (a gate, a secret, a `cron`) reaches the operator.
+// (a gate, a secret, a `cron`) reaches the platform.
 const digestVersion = "drift-fn-digest-v2"
 
 // digestSkipDirs are build/runtime artefact directories that must never
@@ -202,9 +202,9 @@ func BackendDigest(dir, name string) (string, error) {
 }
 
 // DeclarationDigest fingerprints everything a Driftfile entry TELLS THE
-// OPERATOR, as opposed to everything it takes to build the function.
+// PLATFORM, as opposed to everything it takes to build the function.
 //
-// The field list is `operatorSink`'s metadata minus what the build already
+// The field list is `uploadSink`'s metadata minus what the build already
 // covers: it is the gate, the reply shape, the stream mode, the secrets, the
 // env, the backend, the schedule the manifest declares, and whether it is
 // concurrent. Get this list out of step with what is actually sent and the
@@ -224,7 +224,7 @@ func BackendDigest(dir, name string) (string, error) {
 //
 // A Field is hashed through the same list. Its name is its booking key,
 // `field:<name>`, so a Field and a Function never share a declaration digest, and
-// its handler, backend, secrets and env are what it tells the operator; the
+// its handler, backend, secrets and env are what it tells the platform; the
 // keys a Field cannot carry hash as empty.
 //
 // Maps and slices are written in sorted order so the same declaration always
@@ -251,7 +251,7 @@ func DeclarationDigest(spec FunctionSpec) string {
 	if spec.IsConcurrent() {
 		fmt.Fprintf(h, "concurrent\x00true\x00")
 	}
-	// The file a flow is read from is part of what it tells the operator: the copy
+	// The file a flow is read from is part of what it tells the platform: the copy
 	// a snapshot keeps is named by it. Written only for a flow, so every digest of
 	// a function that is code is what it was before flows existed.
 	if spec.Flow != "" {

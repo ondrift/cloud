@@ -11,7 +11,7 @@ import (
 	"github.com/ondrift/cloud/cli/common"
 )
 
-// decodeMeta parses the multipart "metadata" field operatorSink sends.
+// decodeMeta parses the multipart "metadata" field uploadSink sends.
 func decodeMeta(t *testing.T, raw string) map[string]any {
 	t.Helper()
 	var fields map[string]any
@@ -21,7 +21,7 @@ func decodeMeta(t *testing.T, raw string) map[string]any {
 	return fields
 }
 
-// A Go build declares `probe` to the operator only when the resolved SDK's
+// A Go build declares `probe` to the platform only when the resolved SDK's
 // genmain carries the start check (probe.Requested), never from the bare
 // presence of the genmain package: an SDK released between concurrent
 // Functions and the probe has genmain, serves buffered requests, and still
@@ -66,10 +66,10 @@ func TestResolvedGoSDK_ProbeFollowsTheSourceNotTheDirectory(t *testing.T) {
 	}
 }
 
-// operatorSink declares `probe: 1` in the metadata only when the artifact's
+// uploadSink declares `probe: 1` in the metadata only when the artifact's
 // Probe is true, and omits the key entirely otherwise, so a build whose SDK
 // predates the probe deploys exactly as it always did.
-func TestOperatorSink_DeclaresProbeOnlyWhenTheBuildSaysItAnswers(t *testing.T) {
+func TestUploadSink_DeclaresProbeOnlyWhenTheBuildSaysItAnswers(t *testing.T) {
 	for name, probe := range map[string]bool{"an SDK that answers the probe": true, "an older SDK": false} {
 		t.Run(name, func(t *testing.T) {
 			var gotFields map[string]any
@@ -99,11 +99,11 @@ func TestOperatorSink_DeclaresProbeOnlyWhenTheBuildSaysItAnswers(t *testing.T) {
 			if err := os.WriteFile(bin, []byte("binary"), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := operatorSink(FuncArtifact{
+			if err := uploadSink(FuncArtifact{
 				Name: "hello", Method: "get", Language: "go", Backend: "default",
 				SourcePath: bin, Probe: probe,
 			}); err != nil {
-				t.Fatalf("operatorSink: %v", err)
+				t.Fatalf("uploadSink: %v", err)
 			}
 
 			_, declared := gotFields["probe"]
