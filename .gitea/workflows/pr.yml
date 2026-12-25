@@ -392,6 +392,10 @@ jobs:
       - name: python — a refusal carries the slice's words, and push returns the id
         working-directory: sdk
         run: python3 python/status_test.py
+      # A blob is bytes: not text to decode, and not JSON to parse.
+      - name: python — a stored file comes back byte for byte
+        working-directory: sdk
+        run: python3 python/blob_test.py
       # A slice refuses `"args":null` as invalid JSON, and an explicit null or
       # nil reached the wire in Node and Ruby. Go's half of this is in its own
       # tests above; Python, PHP and Rust cannot send null by construction.

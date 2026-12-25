@@ -172,7 +172,7 @@ c = drift.backbone.nosql.collection("orders")
 c.insert(doc); c.get(id); c.read(key); c.list(filter); c.delete(key); c.drop()
 drift.backbone.cache.set("k", v, 60); drift.backbone.cache.get("k"); drift.backbone.cache.delete("k")
 drift.backbone.queue("q").push(m); drift.backbone.queue("q").pop()    # push returns the id; .peek(), .len(); pop/peek return the pushed body, None when empty; a refusal raises drift.BackboneError (an HTTPError)
-drift.backbone.blob.put("k", data); drift.backbone.blob.get("k")
+drift.backbone.blob.put("k", data); drift.backbone.blob.get("k")               # get returns bytes: .decode() text, json.loads() JSON
 drift.backbone.lock.acquire("r", ttl=30); drift.backbone.lock.release("r", token)
 db = drift.backbone.sql("clinic"); db.query("SELECT …", args)  # .execute(…), .begin()
 drift.backbone.realtime.channel("events").publish(msg)        # fan-out → WS subscribers at /realtime/events; .presence()

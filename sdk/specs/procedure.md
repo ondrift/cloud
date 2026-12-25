@@ -42,6 +42,8 @@ function is served" states the contract both sides keep.
   `php/status_test.php`, `python/status_test.py` and the Rust tests each exist because one language
   got this wrong while the others did not. A SQL statement always sends an args array, never null
   (`node/sql_args_test.js`, `ruby/sql_args_test.rb`, `go/sql_args_test.go`).
+- **A blob is bytes.** A read answers exactly what was stored, never decoded as text or parsed as
+  JSON (`python/blob_test.py`).
 - **A deployed process serves many calls from one process.** Under `DRIFT_RUNTIME` the entry
   (`genmain.Serve`, `drift_sdk::run`, `Drift.run`, `\Drift\run`) reads one envelope per line,
   answers with exactly one line, keeps handler output off the response stream, and gives each call
