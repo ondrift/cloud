@@ -982,10 +982,10 @@ class _BlobNS:
             bucket, key = name.split("/", 1)
         else:
             bucket, key = "default", name
-        return _call("GET", f"blob/get?bucket={urllib.parse.quote(bucket)}&key={urllib.parse.quote(key)}")
+        return _call_raw("GET", f"blob/get?bucket={urllib.parse.quote(bucket)}&key={urllib.parse.quote(key)}")
 
 
-def _call_raw(method, path, data_bytes, content_type="application/octet-stream"):
+def _call_raw(method, path, data_bytes=None, content_type="application/octet-stream"):
     """Backbone call with raw byte body / response — used by Blob.put / Blob.get.
 
     Same connection-reuse + one-shot retry shape as _call. The body is
@@ -994,13 +994,11 @@ def _call_raw(method, path, data_bytes, content_type="application/octet-stream")
     global _conn
     base = _get_backbone_url()
     # Local dev goes through the SAME dispatch every other primitive uses, so a
-    # blob has one local address rather than two. This used to write the bytes
-    # under the request path itself — a second, parallel store that only Blob
-    # used, and one blob.get never read.
+    # blob has one local address rather than two.
     if not base:
         return _call_local(method, path, data_bytes)
 
-    headers = {"Content-Type": content_type}
+    headers = {} if data_bytes is None else {"Content-Type": content_type}
     with _conn_lock:
         for attempt in range(2):
             conn, prefix = _ensure_conn(base)
@@ -1009,9 +1007,9 @@ def _call_raw(method, path, data_bytes, content_type="application/octet-stream")
                 resp = conn.getresponse()
                 raw = resp.read()
                 if 200 <= resp.status < 300:
-                    return raw if raw else None
-                raise urllib.error.HTTPError(
-                    f"{base}/{path}", resp.status, resp.reason or "", resp.getheaders(), None
+                    return raw
+                raise BackboneError(
+                    f"{base}/{path}", path, resp.status, resp.reason or "", resp.getheaders(), raw
                 )
             except (http.client.RemoteDisconnected, ConnectionResetError, BrokenPipeError):
                 try:
