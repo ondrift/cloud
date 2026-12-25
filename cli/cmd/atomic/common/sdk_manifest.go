@@ -39,6 +39,12 @@ type sdkManifestSpec struct {
 // and this repository namespaces its releases `sdk/v0.9.0` beside
 // `cli/v0.61.0` — none of which parse as one, so it resolves to the default
 // branch regardless. Asking for the branch says what actually happens.
+//
+// Composer reads no version in those tags either, and takes a branch only where
+// the requirement says `@dev`.
+//
+// So all five of these, cargo included, install whatever GitHub's default branch
+// holds: the branch every SDK release moves (release.yml).
 var sdkManifestSpecs = map[string]sdkManifestSpec{
 	"python": {
 		manifest: "requirements.txt", ext: ".py",
@@ -58,7 +64,7 @@ var sdkManifestSpecs = map[string]sdkManifestSpec{
 	"php": {
 		manifest: "composer.json", ext: ".php",
 		needles:     []string{`Drift\`},
-		declaration: `{ "repositories": [{ "type": "vcs", "url": "https://github.com/ondrift/cloud" }], "require": { "ondrift/sdk": "*" } }`,
+		declaration: `{ "repositories": [{ "type": "vcs", "url": "https://github.com/ondrift/cloud" }], "require": { "ondrift/sdk": "*@dev" } }`,
 	},
 }
 

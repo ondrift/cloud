@@ -85,12 +85,17 @@ carry none; a major bump of the SDK would also need the CLI's templates changed
 `github.com/ondrift/cloud/sdk` 404s as a git remote, and the repository to clone is
 `https://github.com/ondrift/cloud`.
 
-### GitHub receives tags, never the branch
+### GitHub receives tags and the `released` branch, never `main`
 GitHub's `main` demands verified signatures and passing checks that cannot run until the commit
 is there; this instance's merge commits are unsigned. A tag is outside both rules, carries the
 commits it points at, and is all the module proxy, Homebrew and `drift upgrade` read. So
-`release.yml` pushes the tag and nothing else, and GitHub's default branch lags this one. Do not
-push `main` there, and do not read the lag as lost work.
+`release.yml` pushes no `main`, and the one on GitHub lags this one. Do not push it there, and do
+not read the lag as lost work.
+
+npm, pip, bundler, composer and cargo read no version in a tag named `sdk/vX.Y.Z`. They install the
+SDK from GitHub's default branch, which is `released`: every SDK release moves it to its own commit
+(`.gitea/scripts/move-released-branch.sh`). A function with a second dependency gets its SDK that
+way, so the default branch on GitHub stays `released`, and that branch stays unprotected.
 
 The order inside a release is the correctness argument: GitHub is written first and completely
 (tag, release, assets, the Homebrew formula in `ondrift/homebrew-tap`), the tag on this instance

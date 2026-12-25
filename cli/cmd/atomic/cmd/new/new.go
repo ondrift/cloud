@@ -560,12 +560,15 @@ func Manifest(lang, name string) (string, string) {
 		return "Gemfile", "source \"https://rubygems.org\"\n\n" +
 			"gem \"drift-sdk\", git: \"https://github.com/ondrift/cloud\", glob: \"sdk/ruby/*.gemspec\"\n"
 	case "php":
+		// `@dev`, because composer reads none of the `sdk/v…` tags as a version,
+		// so all it finds is branches, and it takes a branch only where the
+		// requirement allows one. A plain `*` fails the install.
 		return "composer.json", "{\n" +
 			"  \"repositories\": [\n" +
 			"    { \"type\": \"vcs\", \"url\": \"https://github.com/ondrift/cloud\" }\n" +
 			"  ],\n" +
 			"  \"require\": {\n" +
-			"    \"ondrift/sdk\": \"*\"\n" +
+			"    \"ondrift/sdk\": \"*@dev\"\n" +
 			"  }\n}\n"
 	case "rust":
 		return "Cargo.toml", rustCargoToml

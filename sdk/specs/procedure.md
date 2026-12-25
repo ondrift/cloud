@@ -70,7 +70,8 @@ not theirs.
 
 ## How the SDK reaches a consumer
 
-By tag, from GitHub, and each language reaches the subdirectory differently: Go resolves the root
+From GitHub: Go by tag, the other five from the default branch, `released`, which every SDK release
+moves (`specs/procedure.md` at the root). Each reaches the subdirectory differently: Go resolves the root
 module path `github.com/ondrift/cloud/sdk` by the `sdk/` tag prefix; npm cannot install from a
 subdirectory and composer reads its manifest from the repository root, which is why the root
 `package.json` and `composer.json` exist and point into `sdk/`; pip and bundler reach `sdk/python`
@@ -78,8 +79,7 @@ and `sdk/ruby` with a subdirectory and a glob. Name the root module for Go, not 
 the repository's early history holds a nested module whose pseudo-versions still resolve first.
 The CLI resolves the latest `sdk/` tag with the `matching-refs` API and vendors the file for the
 four interpreted languages (`cli/cmd/atomic/cmd/deploy/sdkvendor.go`). A Go module path is not a
-clone URL: `https://github.com/ondrift/cloud/sdk` is not a repository, and `sdk/README.md` and
-the Rust, Ruby and PHP install snippets still write it that way.
+clone URL: `https://github.com/ondrift/cloud/sdk` is not a repository.
 
 A Go major bump needs the module path to end in `/vN` and every import, including the CLI's
 templates (the list is the comment in `cli/cmd/atomic/common/sdk.go`), to follow in the same
