@@ -387,17 +387,21 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Turn a wrapper's response into the bytes and headers the local server writes,
-/// using the same rule the slice applies to a deployed function
-/// (`Atomic::build_func_response`): a Content-Type that is not JSON means
-/// `payload` is a base64 string to be written raw, and anything else gets the
-/// `{status, message, payload}` envelope.
+/// Turn a wrapper's response into the status, bytes and headers the local server
+/// writes, using the same rule the slice applies to a deployed function
+/// (`Atomic::build_func_response`). `DRIFT_RESPONSE` carries the response format
+/// the Driftfile declares, set by `drift atomic run`: `json` writes `payload` as
+/// the whole body, `raw` writes it as the bytes its base64 holds (anything else
+/// is answered 500), and unset means a Content-Type that is not JSON writes it
+/// raw and anything else gets the `{status, message, payload}` envelope.
 ///
 /// It exists so `drift atomic run` and a deployed function disagree about
 /// nothing. A local server that always enveloped would let someone build a
 /// webhook or an OAuth endpoint locally, watch it work, and find the envelope
 /// back the first time it ran on a slice.
-fn render_response(resp: &Value) -> (Vec<u8>, Vec<(String, String)>) {
+fn render_response(resp: &Value) -> (u64, Vec<u8>, Vec<(String, String)>) {
+    let status = resp.get("status").and_then(|s| s.as_u64()).unwrap_or(200);
+    let mode = std::env::var("DRIFT_RESPONSE").unwrap_or_default();
     let mut headers: Vec<(String, String)> = resp
         .get("headers")
         .and_then(|h| h.as_object())
@@ -407,6 +411,42 @@ fn render_response(resp: &Value) -> (Vec<u8>, Vec<(String, String)>) {
                 .collect()
         })
         .unwrap_or_default();
+
+    let json_type = ("Content-Type".to_string(), "application/json".to_string());
+    if mode == "json" {
+        if !headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+        {
+            headers.push(json_type);
+        }
+        let payload = resp.get("payload").unwrap_or(&Value::Null);
+        return (
+            status,
+            serde_json::to_vec(payload).unwrap_or_default(),
+            headers,
+        );
+    }
+    if mode == "raw" {
+        let text = resp.get("payload").and_then(|p| p.as_str()).map(|s| {
+            let s: String = s.chars().filter(|c| *c != '\r' && *c != '\n').collect();
+            s.split('=').next().unwrap_or("").to_string()
+        });
+        return match text {
+            Some(t)
+                if t.bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/') =>
+            {
+                (status, b64_decode(&t), headers)
+            }
+            _ => (
+                500,
+                br#"{"error":"this function answers raw, so its payload must be a base64 string"}"#
+                    .to_vec(),
+                vec![json_type],
+            ),
+        };
+    }
 
     let ct = headers
         .iter()
@@ -420,11 +460,11 @@ fn render_response(resp: &Value) -> (Vec<u8>, Vec<(String, String)>) {
         // The payload travels as base64 for the same reason it does on the
         // wire: it may be bytes that are not text at all.
         let raw = resp.get("payload").and_then(|p| p.as_str()).unwrap_or("");
-        return (b64_decode(raw), headers);
+        return (status, b64_decode(raw), headers);
     }
 
     headers.retain(|(k, _)| !k.eq_ignore_ascii_case("content-type"));
-    headers.push(("Content-Type".to_string(), "application/json".to_string()));
+    headers.push(json_type);
 
     let body = serde_json::json!({
         "status": resp.get("status"),
@@ -432,6 +472,7 @@ fn render_response(resp: &Value) -> (Vec<u8>, Vec<(String, String)>) {
         "payload": resp.get("payload"),
     });
     (
+        status,
         serde_json::to_string(&body).unwrap_or_default().into_bytes(),
         headers,
     )
@@ -546,8 +587,7 @@ fn run_local<F: Fn(Value) -> Value + 'static>(handler: F) {
         });
 
         let resp = handler(req);
-        let status = resp.get("status").and_then(|s| s.as_u64()).unwrap_or(200);
-        let (out, out_headers) = render_response(&resp);
+        let (status, out, out_headers) = render_response(&resp);
 
         let mut response = format!("HTTP/1.1 {} OK\r\n", status);
         for (k, v) in &out_headers {
@@ -1908,7 +1948,7 @@ pub mod deed {
     //
     // The client holds a keypair; the pubkey IS its identity — no accounts,
     // no passwords, no email. `challenge` mints a one-time nonce; the client
-    // signs the canonical {domain,nonce,pubkey}; `verify` checks the
+    // signs the canonical {domain,nonce,pubkey,slice}; `verify` checks the
     // signature and issues this slice's session JWT (sub = pubkey). The
     // slice stores nothing about the user — it just verifies a signature.
     // The client half (keygen + signing + recovery-phrase derivation) is a
@@ -1928,7 +1968,7 @@ pub mod deed {
         }
 
         /// Checks the client's signature over the canonical
-        /// {domain,nonce,pubkey} and, on success, returns this slice's
+        /// {domain,nonce,pubkey,slice} and, on success, returns this slice's
         /// session JWT (sub = the pubkey). `domain` namespaces the signature
         /// to your app (e.g. "myapp-auth-v1") so a signature for one
         /// app/slice can't be replayed at another — the client must sign the
@@ -2178,7 +2218,7 @@ pub mod deed {
 
         /// Has an already-active device vouch for the session's pending
         /// device. `sig` is the client's signature over the canonical
-        /// {domain,identity,new_pubkey} message — computed client-side,
+        /// {domain,identity,new_pubkey,slice} message — computed client-side,
         /// never by this SDK.
         pub fn attest(identity: &str, session_id: &str, attesting_pubkey: &str, sig: &str) -> Result<(), DeedError> {
             request(
@@ -2231,7 +2271,7 @@ pub mod deed {
         /// Deactivates target_pubkey in identity's device registry. Any
         /// currently-active device may revoke another (or itself);
         /// revoking_pubkey is the device doing the revoking, sig its
-        /// signature over the canonical {domain,identity,target_pubkey}
+        /// signature over the canonical {domain,identity,slice,target_pubkey}
         /// message.
         pub fn revoke(identity: &str, target_pubkey: &str, revoking_pubkey: &str, sig: &str) -> Result<(), DeedError> {
             request(
@@ -2933,5 +2973,38 @@ mod local_blob_tests {
         blob::put("b/same-name", b"from b", None);
         assert_eq!(blob::get("a/same-name").as_deref(), Some(&b"from a"[..]));
         assert_eq!(blob::get("b/same-name").as_deref(), Some(&b"from b"[..]));
+    }
+}
+
+#[cfg(test)]
+mod reply_tests {
+    use serde_json::Value;
+
+    // The cases are conformance/reply_cases.json, which every SDK is held to.
+    // One test, because DRIFT_RESPONSE is the process's and tests run in
+    // parallel.
+    #[test]
+    fn the_local_server_writes_the_declared_response_format() {
+        let file: Value =
+            serde_json::from_str(include_str!("../../conformance/reply_cases.json")).unwrap();
+        for case in file["cases"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            std::env::set_var("DRIFT_RESPONSE", case["response"].as_str().unwrap());
+            let (status, body, headers) = super::render_response(&case["reply"]);
+            assert_eq!(status, case["status"].as_u64().unwrap(), "{name}");
+            let content_type = headers
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+                .map(|(_, v)| v.as_str());
+            assert_eq!(content_type, case["content_type"].as_str(), "{name}");
+            match case.get("text") {
+                Some(text) => assert_eq!(body, text.as_str().unwrap().as_bytes(), "{name}"),
+                None => {
+                    let got: Value = serde_json::from_slice(&body).unwrap();
+                    assert_eq!(got, case["json"], "{name}");
+                }
+            }
+        }
+        std::env::remove_var("DRIFT_RESPONSE");
     }
 }

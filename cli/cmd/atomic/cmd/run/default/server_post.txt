@@ -7,12 +7,14 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"os"
+	"strings"
 
 	drift "github.com/ondrift/cloud/sdk/go"
 )
@@ -73,7 +75,50 @@ func main() {
 		_ = ctx
 		status, message, payload, headers := {{FUNC}}({{CTXARG}}body, req)
 
-		// Mirror the prod envelope shape exactly.
+		writeReply(w, status, message, payload, headers)
+	}))
+
+	server := &http.Server{Addr: fmt.Sprintf(":%s", port), Handler: mux}
+	log.Printf("🚀 Starting server on http://localhost:%s", port)
+	log.Fatal(server.ListenAndServe())
+}
+
+// writeReply writes the reply in the response format the Driftfile declares,
+// which DRIFT_RESPONSE carries: "json" writes the payload as the whole body,
+// "raw" writes it as the bytes its base64 holds (anything else is answered
+// 500), and unset writes the {status, message, payload, headers} envelope.
+func writeReply(w http.ResponseWriter, status int, message string, payload any, headers map[string]string) {
+	setHeaders := func() {
+		for k, v := range headers {
+			w.Header().Set(k, v)
+		}
+	}
+	switch os.Getenv("DRIFT_RESPONSE") {
+	case "json":
+		body, err := json.Marshal(payload)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		setHeaders()
+		w.WriteHeader(status)
+		_, _ = w.Write(body)
+	case "raw":
+		body, ok := rawBody(payload)
+		if !ok {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"error":"this function answers raw, so its payload must be a base64 string"}`))
+			return
+		}
+		// A nil value keeps the server from guessing a type the slice would
+		// not send.
+		w.Header()["Content-Type"] = nil
+		setHeaders()
+		w.WriteHeader(status)
+		_, _ = w.Write(body)
+	default:
 		out := map[string]any{
 			"status":  status,
 			"message": message,
@@ -81,18 +126,29 @@ func main() {
 		}
 		if len(headers) > 0 {
 			out["headers"] = headers
-			for k, v := range headers {
-				w.Header().Set(k, v)
-			}
+			setHeaders()
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		_ = json.NewEncoder(w).Encode(out)
-	}))
+	}
+}
 
-	server := &http.Server{Addr: fmt.Sprintf(":%s", port), Handler: mux}
-	log.Printf("🚀 Starting server on http://localhost:%s", port)
-	log.Fatal(server.ListenAndServe())
+// rawBody reads payload as a slice reads a raw reply's: a string of standard
+// base64, up to its padding, line breaks aside.
+func rawBody(payload any) ([]byte, bool) {
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return nil, false
+	}
+	var text *string
+	if err := json.Unmarshal(encoded, &text); err != nil || text == nil {
+		return nil, false
+	}
+	s := strings.NewReplacer("\r", "", "\n", "").Replace(*text)
+	s, _, _ = strings.Cut(s, "=")
+	body, err := base64.RawStdEncoding.DecodeString(s)
+	return body, err == nil
 }
 
 // parseParams decodes the `key=value&key=value` form the front proxy

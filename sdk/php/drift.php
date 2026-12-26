@@ -376,17 +376,39 @@ function _answer(callable $handler, string $raw, ?callable $before = null) {
  * webhook or an OAuth endpoint locally, watch it work, and find the envelope
  * back the first time it ran on a slice.
  *
- * @return array{0: string, 1: array<string,string>}
+ * @return array{0: int, 1: string, 2: array<string,string>} status, body, headers
  */
 function _render_response(array $resp): array {
     $headers = $resp['headers'] ?? [];
+    $status = $resp['status'] ?? 200;
+    // The response format the Driftfile declares, set by `drift atomic run`.
+    $mode = getenv('DRIFT_RESPONSE') ?: '';
+
+    if ($mode === 'json') {
+        if (!in_array('content-type', array_map('strtolower', array_keys($headers)), true)) {
+            $headers['Content-Type'] = 'application/json';
+        }
+        return [$status, json_encode($resp['payload'] ?? null), $headers];
+    }
+    if ($mode === 'raw') {
+        $payload = $resp['payload'] ?? null;
+        if (is_string($payload)) {
+            $text = explode('=', str_replace(["\r", "\n"], '', $payload))[0];
+            if (preg_match('#\A[A-Za-z0-9+/]*\z#', $text) === 1) {
+                return [$status, (string)base64_decode($text), $headers];
+            }
+        }
+        $error = ['error' => 'this function answers raw, so its payload must be a base64 string'];
+        return [500, json_encode($error), ['Content-Type' => 'application/json']];
+    }
+
     $ct = $headers['Content-Type'] ?? $headers['content-type'] ?? '';
     $isJson = $ct === '' || $ct === 'application/json' || str_starts_with($ct, 'application/json;');
 
     if (!$isJson) {
         // The payload travels as base64 for the same reason it does on the
         // wire: it may be bytes that are not text at all.
-        return [base64_decode((string)($resp['payload'] ?? ''), true) ?: '', $headers];
+        return [$status, base64_decode((string)($resp['payload'] ?? ''), true) ?: '', $headers];
     }
 
     $headers['Content-Type'] = 'application/json';
@@ -395,7 +417,7 @@ function _render_response(array $resp): array {
         'message' => $resp['message'] ?? null,
         'payload' => $resp['payload'] ?? null,
     ];
-    return [json_encode($body), $headers];
+    return [$status, json_encode($body), $headers];
 }
 
 function _run_local(callable $handler): void {
@@ -440,8 +462,7 @@ function _run_local(callable $handler): void {
             ];
 
             $resp = $handler($req);
-            $status = $resp['status'] ?? 200;
-            [$out, $outHeaders] = _render_response($resp);
+            [$status, $out, $outHeaders] = _render_response($resp);
 
             $response = "HTTP/1.1 $status OK\r\n";
             foreach ($outHeaders as $k => $v) {
@@ -1738,7 +1759,7 @@ use function Drift\_get_deed_url;
 // ---------------------------------------------------------------------------
 //
 // uid = the public key. ``challenge`` mints a one-time nonce; the client signs
-// the canonical {domain,nonce,pubkey}; ``verify`` checks the signature and
+// the canonical {domain,nonce,pubkey,slice}; ``verify`` checks the signature and
 // returns THIS slice's session JWT. ``domain`` namespaces the signature per
 // app (replay-safety). Moved here verbatim from \Drift\Backbone\KeyAuth —
 // routes are unchanged, only the namespace moved.
@@ -1905,7 +1926,7 @@ class Link {
     /**
      * Have an already-active device vouch for the session's pending
      * device. $sig is the client's signature over the canonical
-     * {domain,identity,new_pubkey} message — computed client-side, never
+     * {domain,identity,new_pubkey,slice} message — computed client-side, never
      * by this SDK.
      *
      * $sealed is an optional opaque string relayed back once complete()
@@ -1940,7 +1961,7 @@ class Link {
      * Deactivate target_pubkey in identity's device registry. Any
      * currently-active device may revoke another (or itself);
      * $revoking_pubkey is the device doing the revoking, $sig its
-     * signature over the canonical {domain,identity,target_pubkey}
+     * signature over the canonical {domain,identity,slice,target_pubkey}
      * message.
      */
     public static function revoke(string $identity, string $target_pubkey, string $revoking_pubkey, string $sig): void {

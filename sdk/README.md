@@ -54,25 +54,30 @@ drift-sdk = { git = "https://github.com/ondrift/cloud" }
 
 A Drift Atomic function is a **named handler your project's Driftfile declares**. Nothing in the source marks it — the CLI reads the manifest and generates the program's entry point, so you don't write `main()` or call `run()` yourself. That holds in all six languages, Ruby included: the generated wrapper requires your file and then calls `run()` itself, so a `run()` in your own file is executed at import time and reads the request before the wrapper can.
 
-- **Declaration** — one entry under `atomic.functions`, naming the trigger (`name: post:items`, or `name: queue:orders` for a queue consumer), the `handler` that serves it, and the `memory` it books. Path params use `:name` (e.g. `reviewer/decision/:id`).
+- **Declaration** — a `function` block in one of the Driftfile's backends, labelled with its method and route (`function "POST /items"`, or `function "QUEUE orders"` for a queue consumer), naming the `handler` that serves it and the `memory` it books. Path params use `:name`, and a route starts with a fixed word.
 - **Arguments** — `(req)` for a request with no body (GET); `(body, req)` when there's a request body or queue payload.
 - **Return** — `(status, message, payload)`: a tuple in Go/Python/Rust, an array in Node/Ruby/PHP. An optional 4th `headers` map rides with it in every language except Rust, whose tuple is fixed at three so that a fourth value cannot stop existing handlers compiling; there, call `drift_sdk::set_response_header(name, value)` and the return stays three.
-- **Request** — read path params from `req.params`, query from `req.query`, headers from `req.headers`, raw body from `req.body`.
-- **Streaming** — set `stream: sse` or `stream: ws` on the entry; the handler receives an extra `emit` (SSE) or `conn` (WebSocket) argument.
+- **Request** — read path params from `req.params`, query from `req.query`, headers from `req.headers`, raw body from `req.body`. On a slice, `req.path` is what follows `/api/`, with no leading slash (`items/42`); under `drift atomic run` it is the local request's path, with its slash.
+- **Response format** — a function's `response` is `envelope` (the default: `{status, message, payload}`), `json` (the payload is the whole body) or `raw` (the payload is base64, written as bytes). `drift atomic run` writes replies the same way.
+- **Streaming** — set `stream = "sse"` or `stream = "ws"` on the function. The function writes its stream to standard output; the generated entry point passes the handler no extra `emit` or `conn` argument.
 
-```yaml
-atomic:
-  functions:
-    - name: post:reviewer/decision/:id
-      handler: PostReviewerDecisionId
-      memory: 32MB
+```hcl
+atomic {
+  backend "api" {
+    function "POST /reviewer/decision/:id" {
+      handler = "PostReviewerDecisionId"
+      memory  = "32MiB"
+    }
+  }
+}
 ```
 
 Everything stateful lives under the **Backbone** namespace — the *B* of the sacred A·B·C triad and the **sole entrypoint** for state. Nothing stateful sits at the top level. Backbone groups secrets, key/value cache, NoSQL documents, queues, blobs, locks, relational `sql(name)`, and realtime channels — all shown per-language below. Identity lives under a separate **Deed** namespace instead — a peer pillar, not a Backbone primitive, reached at its own `DEED_URL` — grouping passwordless **KeyAuth** (Ed25519 device-key auth), general-purpose **JWT** sign/verify, the zero-knowledge **Vault** (recovery store), **Link** (multi-device attestation/enrollment/revocation), and **Pocket** (E2EE per-identity app data). Cross-slice calling lives under **Edge**: `edge.slice(name)` calls another slice of the same owner that this slice links to under `edge.links` in the Driftfile. The old top-level `slice(name)` is a deprecated alias that returns the same client, and `callerSlice(req)` stays at the top level. Edge is inter-slice networking — not Backbone, and not the same thing as Deed's `Link` (which enrolls a device for one identity, not a slice-to-slice call).
 
-```yaml
-edge:
-  links: [billing, docs]
+```hcl
+edge {
+  links = ["billing", "docs"]
+}
 ```
 
 A call to a slice that is not linked fails before any network I/O with `drift: slice "billing" is not linked: declare it under edge.links in the Driftfile`. The call carries this slice's identity in `X-Drift-Slice` only when the runtime supplies one, and a caller's own `X-Drift-Slice` never overrides it. `callerSlice(req)` reads that header, which any caller can write, so it is a label for logging and routing and authorises nothing.
@@ -219,6 +224,7 @@ await drift.backbone.queue("q").push(m); await drift.backbone.queue("q").pop(); 
 await drift.backbone.blob.put("k", data); await drift.backbone.blob.get("k");
 await drift.backbone.lock.acquire("r", 30); await drift.backbone.lock.release("r", token);
 const db = drift.backbone.sql("clinic"); await db.query("SELECT …", args);   // .execute(…), .begin()
+await db.query("SELECT …", args, { timeoutMs: 3000, signal });   // a time limit and an AbortSignal, on every SQL call; ended this way, the statement may still have run
 await drift.backbone.realtime.channel("events").publish(msg); // fan-out → WS subscribers at /realtime/events; .presence()
 ```
 
