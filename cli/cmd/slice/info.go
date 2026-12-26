@@ -97,6 +97,7 @@ type Shape struct {
 	RealtimeConnections int
 	AtomicStorageBytes  int64
 	LogRetentionHours   int
+	RequestsPerMinute   int
 }
 
 // shapeOf reads a decoded config as the platform's envelope does: a slot is a
@@ -113,6 +114,7 @@ func shapeOf(cfg map[string]any) Shape {
 		RealtimeConnections: intAt(cfg, []string{"backbone", "realtime", "MaxConcurrentConnections"}),
 		AtomicStorageBytes:  int64(intAt(cfg, []string{"atomic", "MaxStorageBytes"})),
 		LogRetentionHours:   intAt(cfg, []string{"atomic", "MaxNumberOfHoursForLogRetention"}),
+		RequestsPerMinute:   intAt(cfg, []string{"atomic", "MaxNumberOfRequestsPerMinute"}),
 	}
 	for _, f := range declaredFunctions(cfg) {
 		s.Slots = append(s.Slots, f.MemoryBytes)
@@ -208,6 +210,9 @@ func printShapeSection(w io.Writer, e *Shape, price string) {
 			}
 		}
 		fmt.Fprintf(w, "    %-14s %s\n", "queues", strings.Join(parts, ", "))
+	}
+	if e.RequestsPerMinute > 0 {
+		fmt.Fprintf(w, "    %-14s %d requests a minute, for all callers together\n", "rate limit", e.RequestsPerMinute)
 	}
 	if e.RealtimeConnections > 0 {
 		fmt.Fprintf(w, "    %-14s %d connections\n", "realtime", e.RealtimeConnections)

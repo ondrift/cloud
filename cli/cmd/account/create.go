@@ -48,6 +48,11 @@ var FirstRunHints = []string{
 	"\nManage slices                                    :: 'drift slice list'",
 }
 
+// usernameNote is said before a username is asked for: it is public, and it is
+// kept for good.
+const usernameNote = "Your username is part of the free address of each of your slices, where anyone can see it.\n" +
+	"A deleted account's username cannot be registered again."
+
 func GetCreateCmd() *cobra.Command {
 	var username, password, email string
 	var passwordStdin bool
@@ -69,6 +74,7 @@ func GetCreateCmd() *cobra.Command {
 		// error once, to stderr, where an error belongs.
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if username == "" {
+				fmt.Println(common.Hint(usernameNote))
 				username = common.PromptForInput("Username")
 			}
 			if email == "" {

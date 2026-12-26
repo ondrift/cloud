@@ -41,7 +41,7 @@ func GetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "file",
 		Short:   "Work on a Driftfile: lint, format, explain, pull and measure it",
-		Long:    "Everything a Driftfile does short of applying it: lint, format, explain, resolve and scaffold offline; bring it up to the slice's newest version; benchmark it against its slice. `drift plan` and `drift apply` apply it.",
+		Long:    "Everything a Driftfile does short of applying it: lint, format, explain, resolve and scaffold on this machine, offline once it has fetched the format from the platform; bring it up to the slice's newest version; benchmark it against its slice. `drift plan` and `drift apply` apply it.",
 		Example: "  drift file lint\n  drift file explain function\n  drift file pull\n  drift file benchmark",
 		GroupID: "project",
 	}
@@ -83,8 +83,11 @@ func getLintCmd() *cobra.Command {
 		Use:   "lint [path]",
 		Short: "Validate a Driftfile and exit non-zero if it is wrong",
 		Long: "Compiles and validates a Driftfile exactly as `drift plan` would, without needing " +
-			"an account, a network or the values of its secrets. Exits non-zero on an invalid " +
-			"file, so it can gate a CI job.",
+			"an account or the values of its secrets. Exits non-zero on an invalid file, so it " +
+			"can gate a CI job.\n\n" +
+			"It works offline after the first contact: the Driftfile format is the platform's, " +
+			"and this machine fetches it once and keeps it. A machine that has never reached " +
+			"the platform refuses to lint rather than pass a file it cannot check.",
 		Args: cobra.MaximumNArgs(1),
 		// SilenceUsage: a validation failure is the user's Driftfile being wrong,
 		// not them holding the command wrong, and printing the usage block after a

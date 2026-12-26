@@ -3,7 +3,10 @@ package atomic_cmd
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ondrift/cloud/cli/common"
@@ -58,10 +61,42 @@ func printLog(e logEntry, withTrace bool) {
 	fmt.Println(formatLog(e, withTrace))
 }
 
+// parseSince reads the --since window: a Go duration, or a number of days.
+func parseSince(s string) (time.Duration, error) {
+	var d time.Duration
+	var err error
+	if days, ok := strings.CutSuffix(s, "d"); ok {
+		var n int
+		n, err = strconv.Atoi(days)
+		if n > int(math.MaxInt64/int64(24*time.Hour)) {
+			err = strconv.ErrRange
+		}
+		d = time.Duration(n) * 24 * time.Hour
+	} else {
+		d, err = time.ParseDuration(s)
+	}
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("--since takes a length of time such as 90s, 15m, 1h or 2d, and %q is not one", s)
+	}
+	return d, nil
+}
+
+// entriesSince is the entries written after from.
+func entriesSince(entries []logEntry, from time.Time) []logEntry {
+	var out []logEntry
+	for _, e := range entries {
+		if e.Timestamp.After(from) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
 func Logs() *cobra.Command {
 	var tail int
 	var follow bool
 	var trace bool
+	var since string
 
 	cmd := &cobra.Command{
 		Use:   "logs <name>",
@@ -70,20 +105,43 @@ func Logs() *cobra.Command {
 			"lines arrive when each call returns; a worker's arrive as it writes them, beside the " +
 			"slice's own `drift:` lines saying when it started, stopped and was restarted. " +
 			"With --trace, each line written by a request also shows that request's trace id, " +
-			"which is the request id: open the trace in Drift's trace store by that id.",
-		Example: "  drift atomic logs send-email\n  drift atomic logs send-email --tail 50\n  drift atomic logs send-email --trace\n  drift atomic logs sequencer -f\n  drift atomic logs purge send-email",
+			"which is the request id: open the trace in Drift's trace store by that id.\n\n" +
+			"--since keeps the lines written in the last stretch of time, such as 90s, 15m, 1h " +
+			"or 2d, by the time on each line and this machine's clock. Times are printed in the " +
+			"zone the slice sends, which is UTC. The window reaches back only as far as the slice " +
+			"still holds lines: at most 1000 for one function or worker, and none older than the " +
+			"slice's log retention, so a busy function may hold less than you ask for.",
+		Example: "  drift atomic logs send-email\n  drift atomic logs send-email --tail 50\n  drift atomic logs send-email --since 1h\n  drift atomic logs send-email --trace\n  drift atomic logs sequencer -f\n  drift atomic logs purge send-email",
 		GroupID: "operations",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			function := args[0]
 
+			var window time.Duration
+			if cmd.Flags().Changed("since") {
+				d, err := parseSince(since)
+				if err != nil {
+					return err
+				}
+				window = d
+			}
+
 			entries, err := fetchLogs(function)
 			if err != nil {
 				return err
 			}
+			var from time.Time
+			if window > 0 {
+				from = time.Now().Add(-window)
+				entries = entriesSince(entries, from)
+			}
 
 			if !follow && len(entries) == 0 {
-				fmt.Printf("No logs found for %q\n", function)
+				if window > 0 {
+					fmt.Printf("No logs for %q in the last %s\n", function, since)
+				} else {
+					fmt.Printf("No logs found for %q\n", function)
+				}
 				return nil
 			}
 
@@ -105,7 +163,7 @@ func Logs() *cobra.Command {
 			// logs in-memory and may purge between polls; if the count
 			// shrinks we accept the new tail without re-printing the
 			// overlap.
-			var lastTS time.Time
+			lastTS := from
 			if len(entries) > 0 {
 				lastTS = entries[len(entries)-1].Timestamp
 			}
@@ -129,6 +187,7 @@ func Logs() *cobra.Command {
 	}
 
 	cmd.Flags().IntVarP(&tail, "tail", "n", 0, "Show only the N most recent lines (default: all)")
+	cmd.Flags().StringVar(&since, "since", "", "Show only the lines of the last stretch of time, such as 15m, 1h or 2d")
 	cmd.Flags().BoolVarP(&follow, "follow", "f", false, "Stream new log lines as they appear (poll every 1s, Ctrl-C to stop)")
 	cmd.Flags().BoolVar(&trace, "trace", false, "Show the trace id of the request that caused each line (the request id; open the trace by it)")
 	cmd.AddCommand(logsPurgeCmd())

@@ -72,6 +72,9 @@ type Compiled struct {
 	// FreeShape is the file read as a slice inside the free grant: a limit it
 	// leaves out is the free preset's figure, and a written one may only be lower.
 	FreeShape SliceConfig
+	// WrittenLimits is each limit the file writes, by the name a plan prints it
+	// under ("limits.timeout"). Every other limit of a shape is a default.
+	WrittenLimits map[string]bool
 	// FitsFree is whether the file's shape is inside the free grant, and
 	// FreeMisfit is the first bound it crosses when it is not. The file does not
 	// say how the slice is paid for; this is what decides whether it can be free.
@@ -175,7 +178,7 @@ func CompileDriftfileEnv(path, env string) (*Compiled, error) {
 		base:   filepath.Dir(path),
 		doc:    Node{},
 		ranges: map[string]docRange{},
-		out:    &Compiled{Addresses: map[string]string{}},
+		out:    &Compiled{Addresses: map[string]string{}, WrittenLimits: map[string]bool{}},
 	}
 	c.compile(file)
 	// A flow file is checked against the platform's flow format, which a machine
@@ -395,6 +398,11 @@ func (c *compiler) compileFunction(p dfFunction, ptr string) Node {
 	method, route := strings.ToLower(m[1]), m[2]
 	if m[3] != "" {
 		method, route = "queue", m[3]
+	}
+	if m[3] == "" && strings.HasPrefix(route, ":") {
+		c.ev.errorf(p.LabelRange, "A route starts with a fixed part",
+			`%s: a parameter cannot be the first part of a route. Start with a word of your own, "%s /orders/%s".`, what, m[1], route)
+		return nil
 	}
 	entry := Node{"route": route, "method": method}
 	c.at(ptr+"/route", p.LabelRange, what)
@@ -1383,6 +1391,7 @@ func (c *compiler) limitsFor(f *dfFile, shape SliceConfig, free bool) SliceConfi
 		}
 		*sl.at(sh) = v
 		written[sl.name] = true
+		c.out.WrittenLimits["limits."+sl.name] = true
 	}
 
 	if rateFromEdge > 0 {
@@ -1391,6 +1400,7 @@ func (c *compiler) limitsFor(f *dfFile, shape SliceConfig, free bool) SliceConfi
 				"edge.rate_limit and limits.requests_per_minute are one limit; write it in one place.")
 		} else {
 			sh.Atomic.MaxNumberOfRequestsPerMinute = rateFromEdge
+			c.out.WrittenLimits["limits.requests_per_minute"] = true
 		}
 	}
 

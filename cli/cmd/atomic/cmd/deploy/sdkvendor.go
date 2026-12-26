@@ -304,6 +304,7 @@ func vendorDriftSDK(lang, stageDir string) error {
 			return fmt.Errorf("vendor SDK: write autoload: %w", err)
 		}
 	}
+	NoteShippedSDK(lang, vendoredSDKRef(tag))
 	return nil
 }
 

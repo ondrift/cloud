@@ -181,6 +181,7 @@ func installPythonDeps(absFolder, stageDir string) error {
 	if out, err := runToolchain(toolchainCmd{lang: "python", dir: stageDir, name: "pip3", args: []string{"install", "-t", "vendor", "-r", "requirements.txt", "--quiet"}}); err != nil {
 		return fmt.Errorf("pip install error: %w\n%s", err, string(out))
 	}
+	noteInstalledSDK("python", stageDir)
 	return nil
 }
 
@@ -208,6 +209,7 @@ func installNodeDeps(absFolder, stageDir string) error {
 	if out, err := runToolchain(toolchainCmd{lang: "node", dir: stageDir, name: "npm", args: []string{"install", "--production", "--silent", "--os=linux", "--cpu=" + npmCPU()}}); err != nil {
 		return fmt.Errorf("npm install error: %w\n%s", err, string(out))
 	}
+	noteInstalledSDK("node", stageDir)
 	return nil
 }
 
@@ -243,6 +245,7 @@ func installRubyDeps(absFolder, stageDir string) error {
 	if out, err := runToolchain(tc); err != nil {
 		return fmt.Errorf("bundle install error (%s): %w\n%s", toolchainImage("ruby"), err, string(out))
 	}
+	noteInstalledSDK("ruby", stageDir)
 	return nil
 }
 
@@ -268,5 +271,6 @@ func installPHPDeps(absFolder, stageDir string) error {
 	if out, err := runToolchain(toolchainCmd{lang: "php", dir: stageDir, name: "composer", args: []string{"install", "--no-dev", "--ignore-platform-reqs", "--quiet", "--no-interaction"}}); err != nil {
 		return fmt.Errorf("composer install error: %w\n%s", err, string(out))
 	}
+	noteInstalledSDK("php", stageDir)
 	return nil
 }

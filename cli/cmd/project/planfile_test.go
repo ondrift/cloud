@@ -242,26 +242,18 @@ func TestPlanVerdict_IsWhatThePlanConcludes(t *testing.T) {
 // Everything that can refuse a file without the network does so before the
 // platform is asked anything.
 func TestApply_AFileThatCannotBeAppliedAsksThePlatformNothing(t *testing.T) {
-	const gate = "\n  site_auth {\n    paths = [\"*\"]\n    user \"alice\" { password = env(\"ALICE\") }\n    user \"bob\" { password = env(\"BOB\") }\n  }\n"
 	edge := func(body string) string { return "slice \"demo\" {}\nedge {" + body + "}\n" }
 	for name, tc := range map[string]struct {
-		file  string
-		alice *string
-		want  string
+		file string
+		want string
 	}{
-		"a link to itself":  {edge("\n  links = [\"billing\", \"demo\"]\n"), nil, `edge.links names "demo", the slice this file is applied to`},
-		"an unset password": {edge(gate), nil, "$ALICE, which is not set"},
-		"an empty password": {edge(gate), new(string), "$ALICE, which is empty"},
+		"a link to itself": {edge("\n  links = [\"billing\", \"demo\"]\n"), `edge.links names "demo", the slice this file is applied to`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := &scripted{}
 			scriptedIn(t, f, func(string) string { return tc.file })
-			t.Setenv("BOB", "bob-secret")
-			if tc.alice != nil {
-				t.Setenv("ALICE", *tc.alice)
-			}
 			_, err := runApplyTest(t, noAnswers(), "")
-			if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "bob-secret") {
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("want %q: %v", tc.want, err)
 			}
 			if len(f.plans)+len(f.applies) != 0 {

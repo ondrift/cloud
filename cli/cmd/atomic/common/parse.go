@@ -196,18 +196,36 @@ func FindCallable(dir, handler string) (Callable, error) {
 		return Callable{}, fmt.Errorf("read %s: %w", dir, err)
 	}
 
-	var found []string
+	// A declaration at the margin is what the entry point can import. An indented
+	// one is nested in something, so it counts only where no file declares the
+	// name at the margin: a helper inside another function is not a second
+	// handler.
+	var found, nested []string
 	for _, fname := range files {
 		names, rerr := callableNames(filepath.Join(dir, fname), rx)
 		if rerr != nil {
 			return Callable{}, rerr
 		}
+		margin, indented := false, false
 		for _, n := range names {
-			if n == handler {
-				found = append(found, fname)
-				break
+			if n.name != handler {
+				continue
+			}
+			if n.indented {
+				indented = true
+			} else {
+				margin = true
 			}
 		}
+		switch {
+		case margin:
+			found = append(found, fname)
+		case indented:
+			nested = append(nested, fname)
+		}
+	}
+	if len(found) == 0 {
+		found = nested
 	}
 
 	switch len(found) {
@@ -228,13 +246,19 @@ func FindCallable(dir, handler string) (Callable, error) {
 	}
 }
 
+// declaration is one callable a file declares, and whether its line is indented.
+type declaration struct {
+	name     string
+	indented bool
+}
+
 // callableNames returns every callable declared in a file.
-func callableNames(path string, rx *regexp.Regexp) ([]string, error) {
+func callableNames(path string, rx *regexp.Regexp) ([]declaration, error) {
 	data, err := os.ReadFile(path) // #nosec G304 — the CLI reads the user's own source by design
 	if err != nil {
 		return nil, err
 	}
-	var names []string
+	var names []declaration
 	for _, line := range strings.Split(string(data), "\n") {
 		m := rx.FindStringSubmatch(line)
 		if len(m) < 2 {
@@ -246,7 +270,7 @@ func callableNames(path string, rx *regexp.Regexp) ([]string, error) {
 		// half the matches and report a callable with no name.
 		for _, g := range m[1:] {
 			if g != "" {
-				names = append(names, g)
+				names = append(names, declaration{g, strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t")})
 				break
 			}
 		}
@@ -271,7 +295,9 @@ func nearMiss(dir, lang, handler string, files []string) string {
 		if err != nil {
 			continue
 		}
-		all = append(all, names...)
+		for _, n := range names {
+			all = append(all, n.name)
+		}
 	}
 	if len(all) == 0 {
 		return "Nothing in that directory declares a callable of any name."

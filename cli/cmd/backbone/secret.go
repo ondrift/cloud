@@ -4,20 +4,23 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 
 	"github.com/ondrift/cloud/cli/common"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 )
 
 func secretCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "secret",
 		Short:   "Manage encrypted secrets in your slice",
-		Example: "  drift backbone secret set API_KEY=sk-abc123\n  drift backbone secret get API_KEY\n  drift backbone secret list\n  drift backbone secret previous WEBHOOK_SECRET\n  drift backbone secret delete API_KEY",
+		Example: "  drift backbone secret set API_KEY\n  drift backbone secret get API_KEY\n  drift backbone secret list\n  drift backbone secret previous WEBHOOK_SECRET\n  drift backbone secret delete API_KEY",
 	}
 	cmd.AddCommand(secretSetCmd(), secretGetCmd(), secretListCmd(), secretPreviousCmd(), secretDeleteCmd())
 	return cmd
@@ -25,17 +28,25 @@ func secretCmd() *cobra.Command {
 
 func secretSetCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:     "set KEY=VALUE",
-		Short:   "Store an encrypted secret",
-		Example: "  drift backbone secret set API_KEY=sk-abc123\n  drift backbone secret set DB_PASSWORD=hunter2",
+		Use:   "set KEY[=VALUE]",
+		Short: "Store an encrypted secret",
+		Long: "Stores a secret under KEY. With KEY alone the value is asked for without being\n" +
+			"shown, or read from standard input when that is not a terminal, less its last\n" +
+			"line break. That keeps it out of your shell history. KEY=VALUE takes the value\n" +
+			"from the command line.",
+		Example: "  drift backbone secret set API_KEY\n  drift backbone secret set TLS_KEY < key.pem",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			parts := strings.SplitN(args[0], "=", 2)
-			if len(parts) != 2 || parts[0] == "" {
-				e := fmt.Errorf("Couldn't store secret: argument must be in KEY=VALUE format.")
-				return e
+			name, value, given := strings.Cut(args[0], "=")
+			if name == "" {
+				return fmt.Errorf("Couldn't store secret: the argument is KEY or KEY=VALUE.")
 			}
-			name, value := parts[0], parts[1]
+			if !given {
+				var err error
+				if value, err = readSecretValue(name); err != nil {
+					return err
+				}
+			}
 
 			body, _ := json.Marshal(map[string]string{"name": name, "value": value})
 			resp, err := common.DoJSONRequest(
@@ -69,6 +80,26 @@ func secretSetCmd() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// readSecretValue asks for a value at a terminal, without showing it, and reads
+// all of standard input otherwise, so that a value of several lines arrives
+// whole.
+func readSecretValue(name string) (string, error) {
+	var value string
+	if term.IsTerminal(int(os.Stdin.Fd())) {
+		value = common.PromptForInputHidden("Value of " + name)
+	} else {
+		raw, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			return "", fmt.Errorf("Couldn't store secret: the value could not be read: %w", err)
+		}
+		value = strings.TrimSuffix(strings.TrimSuffix(string(raw), "\n"), "\r")
+	}
+	if value == "" {
+		return "", fmt.Errorf("Couldn't store secret: no value was given for %s.", name)
+	}
+	return value, nil
 }
 
 // previousWindow is how long a replaced value keeps verifying, for the message
