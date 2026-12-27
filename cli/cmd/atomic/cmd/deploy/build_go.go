@@ -108,7 +108,11 @@ func buildGoBackendStage(srcDir, name string) (goStage, error) {
 		os.RemoveAll(buildDir) // #nosec G104
 		return goStage{}, err
 	}
-	return goStage{dir: buildDir, sdk: resolvedGoSDK(buildDir, filepath.Join(cache, "go-mod"))}, nil
+	sdk := resolvedGoSDK(buildDir, filepath.Join(cache, "go-mod"))
+	if sdk.version != "" {
+		NoteShippedSDK("go", sdk.version)
+	}
+	return goStage{dir: buildDir, sdk: sdk}, nil
 }
 
 // resolvedGoSDK reads which Drift SDK version the staged go.mod requires, and

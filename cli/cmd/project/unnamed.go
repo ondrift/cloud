@@ -82,7 +82,7 @@ func (u unnamedResources) printHeld(out io.Writer) {
 	}
 	fmt.Fprintf(out, "  Held, not in the file: apply removes none of these, because a slice can serve more than one project\n")
 	for _, r := range rows {
-		fmt.Fprintf(out, "    %-*s  remove it with: %s\n", width, r.what, r.remove)
+		fmt.Fprintf(out, "    %s %-*s  remove it with: %s\n", markKept, width, r.what, r.remove)
 	}
 	fmt.Fprintln(out)
 }

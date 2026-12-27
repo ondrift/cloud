@@ -1,6 +1,7 @@
 package project
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -39,6 +40,63 @@ func TestCompile_RefusesALiteralSitePasswordWithoutPrintingIt(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), `"alice"`) {
 		t.Errorf("the refusal does not name the user: %v", err)
+	}
+}
+
+// A variable that is not set keeps the password of a user the gate holds, so an
+// apply is not stopped here for it: the platform's plan says which users need
+// one. The apply goes ahead on a plan that keeps the user.
+func TestApply_AGatePasswordThatIsNotSetKeepsTheUser(t *testing.T) {
+	f := &scripted{run: ranOnce, answer: `{"slice":"fxevm-testnode","verdict":"differs","fingerprint":"fp-1","restart":"no",
+	 "lines":[{"mark":" ","address":"site_auth drift","detail":"present; kept as it is, since $EXPLORER_PASS was not sent"},
+	          {"mark":"~","address":"function POST /rpc","detail":"code changed"}]}`}
+	scriptedIn(t, f, nil)
+	// Restored by the Setenv of scriptedIn's fixture when the test ends.
+	if err := os.Unsetenv("EXPLORER_PASS"); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runApplyTest(t, noAnswers(), ""); err != nil {
+		t.Fatalf("apply: %v\n%s", err, out)
+	}
+	if len(f.applies) != 1 {
+		t.Fatalf("applied %d times", len(f.applies))
+	}
+	if _, sent := f.applies[0].Env["EXPLORER_PASS"]; sent {
+		t.Error("a variable that is not set was sent")
+	}
+}
+
+// An empty password is no password, so it is not sent either.
+func TestPlan_AnEmptyGatePasswordIsNotSent(t *testing.T) {
+	f := &scripted{}
+	scriptedIn(t, f, nil)
+	t.Setenv("EXPLORER_PASS", "")
+	if _, err := planOutput(t, "--no-env-file"); err != nil {
+		t.Fatal(err)
+	}
+	if _, sent := f.plans[0].Env["EXPLORER_PASS"]; sent {
+		t.Error("an empty gate password was sent")
+	}
+	if f.plans[0].Env["RESET_KEY"] == "" {
+		t.Error("the other variables were not sent")
+	}
+}
+
+// A user the gate does not hold needs a password: the plan refuses the line, and
+// nothing is applied.
+func TestApply_AGateUserWithNoPasswordIsRefusedByThePlan(t *testing.T) {
+	f := &scripted{run: ranOnce, answer: `{"slice":"fxevm-testnode","verdict":"differs","fingerprint":"fp-1","restart":"no",
+	 "lines":[{"mark":"!","address":"site_auth drift","detail":"$EXPLORER_PASS is not set here: apply would refuse"}]}`}
+	scriptedIn(t, f, nil)
+	if err := os.Unsetenv("EXPLORER_PASS"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := runApplyTest(t, noAnswers(), "")
+	if err == nil || !strings.Contains(err.Error(), "site_auth drift: $EXPLORER_PASS is not set") {
+		t.Fatalf("err = %v", err)
+	}
+	if len(f.applies) != 0 {
+		t.Error("something was sent")
 	}
 }
 

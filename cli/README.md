@@ -17,7 +17,7 @@ go install github.com/ondrift/cloud/cli/cmd/drift@latest
 This installs the `drift` binary into your `$GOBIN`. Or build from source:
 
 ```bash
-git clone https://github.com/ondrift/cloud/cli && cd cli
+git clone https://github.com/ondrift/cloud && cd cloud/cli
 go build -o drift ./cmd/drift
 ```
 
@@ -74,13 +74,17 @@ block it can hold.
 | `drift atomic fetch [path]` | Resolve dependencies for every function found under a path. |
 | `drift atomic run <dir>` | Run a function locally with hot reload. |
 | `drift atomic list` | List deployed functions. A flow is listed as `flow` where code is listed by its language. |
-| `drift atomic logs <name>` | View a function's logs (`logs purge` clears them). |
+| `drift atomic logs <name>` | View a function's logs (`logs purge` clears them). `--since 2h` (or `30m`, `7d`) keeps the lines of that window; it reaches at most the last 1000 lines of each function or worker, and no line older than the log retention. |
 | `drift atomic metrics <name>` | Request count, error rate, average duration. |
 | `drift atomic redeploy\|rollback\|history <name>` | Manage deployed versions. |
 | `drift atomic trigger\|alert\|egress\|auth <name>` | Configure triggers, alerts, outbound egress, and API-key auth. Egress is declared in the Driftfile's `edge.egress` block: no egress block leaves the slice open (the default), a block that names hosts without a mode is an allowlist of them, and a bare host admits every port on it. |
 | `drift atomic backend list` | List your backends (single-language backends) and the functions each contains. |
 
 A function or worker is removed by deleting its block from the Driftfile and running `drift apply`: the plan names the removal and the code, triggers and history that go with it.
+
+A route starts with a fixed word: `POST /orders/:id` is a route, `POST /:id` is refused.
+
+A Node backend with no `package.json`, or one whose only dependency is `@ondrift/sdk`, is given the SDK by the CLI. A `package.json` with other dependencies must list `@ondrift/sdk` beside them, or the deployed function cannot load it. Each build prints which SDK it shipped.
 
 ### Flow: functions built from steps
 
@@ -110,7 +114,7 @@ A slice that runs an older platform version cannot run flows. Deploying or testi
 
 | Command | Description |
 |---------|-------------|
-| `drift backbone secret set\|get\|delete` | Encrypted secrets (the key never reaches your code). |
+| `drift backbone secret set\|get\|delete` | Encrypted secrets (the key never reaches your code). `secret set KEY` asks for the value without showing it, or reads it from standard input, so it stays out of the shell history. |
 | `drift backbone nosql write\|read\|list\|drop` | NoSQL collections. |
 | `drift backbone sql list\|drop` | Per-slice SQLite databases. |
 | `drift backbone queue push\|pop\|peek\|len\|drop` | Queues. |
@@ -127,16 +131,22 @@ A site is declared in the Driftfile (`canvas { site "/" { dir = "./site" } }`) a
 
 | Command | Description |
 |---------|-------------|
-| `drift plan [env]` | Compare the Driftfile with the live slice: every difference, the monthly price before and after (quoted by the platform), whether the slice restarts, and what a removal could lose. It says whether each declared domain is verified and live, and lists the domains and SQL databases the slice holds that the file does not name. Changes nothing. `--out plan.json` records it. |
+| `drift plan [env]` | Compare the Driftfile with the live slice: every difference, the monthly price before and after (quoted by the platform), whether the slice restarts, and what a removal could lose. It says whether each declared domain is verified and live, and lists the domains and SQL databases the slice holds that the file does not name. Changes nothing. `--out plan.json` records it. Marks and exit statuses are below. |
 | `drift apply [env \| plan.json]` | Make the slice what the Driftfile says: create or resize it, asking before the price moves, before anything is removed and before any data could be lost, then deploy. Functions and workers whose source is unchanged are skipped; `--redeploy` deploys everything again. A file based on an older version than the slice's is refused, naming what changed since, who changed it and when; `--force` applies it over that. It closes with what the slice holds and the file does not name, and removes none of it. |
 | `drift file pull [env]` | Bring the Driftfile up to the slice's newest version, after a change from a teammate or the Portal. It shows each block that differs with who last changed it and when, writes only on a yes or `--yes`, and stops rather than overwrite your own unapplied edits; `--discard-local` replaces them. With no Driftfile it writes the slice's (`--name` or `DRIFT_SLICE`). |
 | `drift size` | Write what each function and worker has measured into the Driftfile's `memory` lines, shown as a diff. |
 | `drift file new` | Write a starter Driftfile. |
-| `drift file lint` | Validate the Driftfile exactly as `drift plan` would, offline and without its secrets. |
+| `drift file lint` | Validate the Driftfile exactly as `drift plan` would, without an account or its secrets. It works offline after the first contact with the platform, which gives this machine the format. |
 | `drift file explain [block]` | Describe a block or attribute of the Driftfile format. |
 | `drift file resolve [--env]` | Print what the file provisions: every booking, size and limit. |
 | `drift file fmt [--write]` | Lay the file out canonically, keeping its comments. |
 | `drift file benchmark` | What each function and worker has cost, measured by the slice, and what it should book. |
+
+A plan marks each line: `+` added, `~` changed, `-` removed, `!` needs attention, `=` held by the slice and kept. `(default)` marks a value the file does not write.
+
+`drift plan --exit-code` exits with 0 when the slice matches the file, 2 when it differs or does not exist yet, 3 when nothing differs but a fact could not be read, and 1 when the plan failed. Without the flag a difference exits 0. When more than one applies, the status is the first of 1, 2, 3 and 0, so a plan with both changes and an unread fact exits 2. The file that `--out` writes says which is which for a script: `verdict`, `changes`, `kept`, `unread`, `attention`, `notes`, `refusal`, `warnings` and `restart`.
+
+A gate user whose password variable is not set keeps the password the slice holds. A new user needs one.
 
 ### Doctor
 
@@ -170,6 +180,7 @@ source needs `squashfs-tools` — the tool prints the exact install if either is
 | Variable | Purpose |
 |----------|---------|
 | `NO_COLOR` | Disable coloured output. |
+| `DRIFT_SDK_TAG` | The SDK release (such as `sdk/v0.18.0`) the CLI copies into a Node, Python, Ruby or PHP backend whose only dependency is the SDK. Unset, it copies the latest one. It does not change what a package manager, Go or Rust installs. |
 
 Session tokens live in `~/.drift/session.json`. The formats the platform serves, the Driftfile's and the flow's, are kept beside it (`driftfile.schema.json`, `flow.schema.json`) and refreshed whenever a command reaches the platform, so a file is checked offline against the format last served.
 

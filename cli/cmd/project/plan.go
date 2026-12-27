@@ -104,8 +104,13 @@ no difference.
 A domain or SQL database the slice holds and the file does not name is listed
 under "Held, not in the file", with the command that removes it. Apply removes
 none of them, because a slice can serve more than one project, and closes with
-the same list. A site the file does not name is a "-" line: no command removes
+the same list. A site the file does not name is a "=" line: no command removes
 a site yet.
+
+Each line's mark says what apply does: "+" adds, "~" changes, "-" removes, "!"
+refuses, "=" keeps (the slice holds it, the file does not name it, and apply
+leaves it where it is), and no mark means nothing differs. A limit that says
+"(default)" is one the file does not write.
 
 A site the file declares is compared by the digest of its folder against the one
 the slice recorded when the site was deployed: "unchanged (digest ab12…)", or
@@ -122,7 +127,18 @@ file reads, and no other part of this terminal's environment.
 A script reads the verdict from the exit status with --exit-code: 0 when it is a
 match, 2 when it is create or differs, 3 when it is unread, 1 when the plan
 fails. Without the flag a difference exits 0. A domain that needs a person does
-not change the status: the slice is still the file.`,
+not change the status: the slice is still the file. When more than one applies,
+the status is the first of 1, 2, 3 and 0, so a plan that has both changes and an
+unread fact exits 2. The plan file's "unread" list tells the two apart.
+
+--out writes the plan as JSON. "verdict" is one of the four words above;
+"changes" holds the mark, address and detail of each line that apply acts on or
+refuses, with "default": true on a limit the file does not write; "kept" holds
+what apply leaves; "unread", "attention", "notes" (why apply would refuse),
+"refusal" and "warnings" hold the text of each; "restart" says whether the slice
+restarts. "removes" and "data_loss" are the addresses apply asks about. The file
+is readable by you alone and holds the addresses the plan names, among them any
+the slice allows in.`,
 		Example: "  drift plan\n  drift plan staging\n  drift plan --var RESET_KEY=...\n  drift plan --exit-code",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -139,7 +155,7 @@ not change the status: the slice is still the file.`,
 				return err
 			}
 			printPlan(os.Stdout, in, a)
-			printPlanEnd(os.Stdout, a)
+			printPlanEnd(os.Stdout, a, len(in.c.WriteOnly) > 0)
 			if outFile != "" {
 				if err := writePlanFile(outFile, in, a); err != nil {
 					return fmt.Errorf("write the plan file: %w", err)

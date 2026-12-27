@@ -108,6 +108,10 @@ free slice, --approve-price with the quoted figure, --approve-remove and
 plan --out' carries the answers of the plan it records, and is refused if the
 Driftfile or the slice changed since.
 
+A gate user (edge.site_auth) whose password variable is not set keeps the
+password the gate holds, so you can change one password without the others. A
+user the gate does not hold yet needs one.
+
 The variables the file reads are sent to the platform, and no other part of this
 terminal's environment. An environment's name applies the file to that
 environment's own slice, with its variables.`,
@@ -486,7 +490,7 @@ func (o *applyOptions) settle(a *platformPlan) error {
 	for _, r := range uniq(a.Removes) {
 		addr := guardAddress(r)
 		switch {
-		case o.answers.removes[addr]:
+		case answered(o.answers.removes, addr):
 		case o.ask && o.confirm(fmt.Sprintf("Remove %s?", r)):
 		default:
 			missing = append(missing, fmt.Sprintf("--approve-remove %q", addr))
@@ -495,7 +499,7 @@ func (o *applyOptions) settle(a *platformPlan) error {
 	for _, l := range uniq(a.DataLoss) {
 		addr := guardAddress(l)
 		switch {
-		case o.answers.dataLoss[addr]:
+		case answered(o.answers.dataLoss, addr):
 		case o.ask && o.confirmTyped(l, addr):
 		default:
 			missing = append(missing, fmt.Sprintf("--allow-data-loss %q", addr))
@@ -588,7 +592,9 @@ func reportAddedDomains(declared []declaredDomain, had map[string]bool, out io.W
 // ─── plan files ─────────────────────────────────────────────────────────────
 
 // planRecord is what `drift plan --out` writes: what the plan was made from,
-// and the answers it carries. No value of any variable is in it.
+// the answers it carries, and what it says, for a script to read. No value of any
+// variable is in it. Apply reads the first two and takes what the plan says from
+// the platform again.
 type planRecord struct {
 	Version     int    `json:"version"`
 	Slice       string `json:"slice"`
@@ -603,6 +609,37 @@ type planRecord struct {
 	UseFree  bool     `json:"use_free_slice,omitempty"`
 	Removes  []string `json:"removes"`
 	DataLoss []string `json:"data_loss"`
+
+	Verdict VerdictState `json:"verdict"`
+	// Changes is each line of the plan that applying acts on or refuses.
+	Changes []planChange `json:"changes"`
+	// Kept is what the slice holds, the file does not name and apply leaves.
+	Kept []planKept `json:"kept"`
+	// Unread is each fact the plan could not read, and why.
+	Unread    []string `json:"unread"`
+	Attention []string `json:"attention"`
+	// Notes is what apply refuses the file for, and Refusal the platform's
+	// words about names the file's functions use and the slice will not have.
+	Notes    []string `json:"notes"`
+	Refusal  string   `json:"refusal,omitempty"`
+	Warnings []string `json:"warnings"`
+	// Restart is whether the slice restarts, on one line.
+	Restart string `json:"restart"`
+}
+
+// planChange is one marked line of a plan.
+type planChange struct {
+	Mark    string `json:"mark"`
+	Address string `json:"address"`
+	Detail  string `json:"detail"`
+	// Default is a limit the file does not write.
+	Default bool `json:"default,omitempty"`
+}
+
+// planKept is one retained resource.
+type planKept struct {
+	Address string `json:"address"`
+	Detail  string `json:"detail"`
 }
 
 const planRecordVersion = 2
@@ -618,6 +655,30 @@ func recordPlan(in *planInputs, a *platformPlan) planRecord {
 		Version: planRecordVersion, Slice: in.req.Slice, Environment: in.req.Environment,
 		Driftfile: fileHash(in.data), Fingerprint: a.Fingerprint, Price: -1,
 		Removes: []string{}, DataLoss: []string{},
+		Verdict: VerdictState(a.Verdict), Changes: []planChange{}, Kept: []planKept{},
+		Unread: append([]string{}, a.Unread...), Attention: append([]string{}, a.Attention...),
+		Notes: append([]string{}, a.Notes...), Refusal: a.Refusal, Warnings: append([]string{}, a.Warnings...),
+		Restart: strings.Join(strings.Fields(a.Restart), " "),
+	}
+	if in.buildErr != nil {
+		r.Notes = append(r.Notes, fmt.Sprintf("the build cannot read this project, and apply would refuse: %v", in.buildErr))
+	}
+	for _, l := range a.Lines {
+		switch l.Mark {
+		case " ":
+		case markKept:
+			r.Kept = append(r.Kept, planKept{l.Address, l.Detail})
+		default:
+			r.Changes = append(r.Changes, planChange{l.Mark, l.Address, l.Detail, in.isDefaultLimit(l.Address)})
+		}
+	}
+	for _, class := range a.held().classes() {
+		if class.inPlanLines {
+			continue
+		}
+		for _, name := range class.names {
+			r.Kept = append(r.Kept, planKept{class.label + " " + name, "remove it with: " + class.remove(name)})
+		}
 	}
 	for _, q := range a.Questions {
 		switch q.Kind {

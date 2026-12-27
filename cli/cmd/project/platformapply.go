@@ -133,6 +133,7 @@ func (in *planInputs) buildParts(a *platformPlan, out io.Writer) ([]sentPart, er
 		return nil
 	}
 
+	atomic_cmd.TakeShippedSDKs() // what an earlier build noted is not this one's
 	for _, el := range in.backends {
 		changed := el
 		changed.Funcs = nil
@@ -156,6 +157,9 @@ func (in *planInputs) buildParts(a *platformPlan, out io.Writer) ([]sentPart, er
 		}
 		if err := buildBackend(changed, digest, keep); err != nil {
 			return nil, fmt.Errorf("the build failed in backend %q, so nothing was applied: %w", el.Name, err)
+		}
+		for _, line := range atomic_cmd.TakeShippedSDKs() {
+			fmt.Fprintf(out, "  %s\n", common.Hint(line))
 		}
 	}
 

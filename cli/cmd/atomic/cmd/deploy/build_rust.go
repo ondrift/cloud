@@ -88,6 +88,8 @@ func buildRust(absFolder, method, name string, c atomic_common.Callable) (string
 		return "", fmt.Errorf("cargo build error (target %s): %w\n%s\n%s", target, err, string(out), rustBuildHint(string(out), target))
 	}
 
+	noteInstalledSDK("rust", stageDir)
+
 	binaryPath := filepath.Join(stageDir, "target", target, "release", "atomic-function")
 	outputPath := filepath.Join(os.TempDir(), fmt.Sprintf("drift-rust-%s", safeTmpName(name)))
 	data, err := os.ReadFile(binaryPath) // #nosec G304

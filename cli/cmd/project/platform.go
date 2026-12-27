@@ -172,8 +172,11 @@ func preparePlan(path string, data []byte, c *Compiled, env string) (*planInputs
 	if rec, ok := readBaseVersion(m.Name(), path); ok {
 		in.req.BaseVersion = rec.Version
 	}
+	passwords := gatePasswords(c)
 	for _, name := range c.EnvReads {
-		if value, set := os.LookupEnv(name); set {
+		// An empty gate password is no password: it is not sent, so the plan says
+		// of its user what it says of one whose variable is not set.
+		if value, set := os.LookupEnv(name); set && (value != "" || !passwords[name]) {
 			in.req.Env[name] = value
 		}
 	}
@@ -233,6 +236,23 @@ func preparePlan(path string, data []byte, c *Compiled, env string) (*planInputs
 		return nil, errors.New(slice.NeverProvisioned(m.Name(), slice.PlanStop))
 	}
 	return in, nil
+}
+
+// gatePasswords is each variable the file reads gate passwords from, and nothing
+// else.
+func gatePasswords(c *Compiled) map[string]bool {
+	out, other := map[string]bool{}, map[string]bool{}
+	for _, w := range c.WriteOnly {
+		if w.Kind == "site_password" {
+			out[w.Env] = true
+		} else {
+			other[w.Env] = true
+		}
+	}
+	for name := range other {
+		delete(out, name)
+	}
+	return out
 }
 
 // fileKey is the name a file is sent under: its path as the Driftfile writes it,
@@ -309,6 +329,7 @@ func (in *planInputs) ask() (*platformPlan, error) {
 	if err := json.Unmarshal(raw, &a); err != nil || a.Verdict == "" || a.Fingerprint == "" {
 		return nil, fmt.Errorf("plan the Driftfile: the platform sent a reply this CLI cannot read")
 	}
+	readAnswer(&a)
 	return &a, nil
 }
 
@@ -345,7 +366,11 @@ func printPlan(out io.Writer, in *planInputs, a *platformPlan) {
 		width = max(width, len(l.Address))
 	}
 	for _, l := range a.Lines {
-		fmt.Fprintf(out, "  %s %-*s  %s\n", l.Mark, width, l.Address, l.Detail)
+		detail := l.Detail
+		if in.isDefaultLimit(l.Address) {
+			detail += "  (default)"
+		}
+		fmt.Fprintf(out, "  %s %-*s  %s\n", l.Mark, width, l.Address, detail)
 	}
 	for _, n := range append(append([]string{}, a.Notes...), a.Warnings...) {
 		fmt.Fprintf(out, "  ! %s\n", n)
@@ -381,8 +406,9 @@ func printPlan(out io.Writer, in *planInputs, a *platformPlan) {
 }
 
 // printPlanEnd prints what follows a plan's summary: what the slice holds and the
-// file does not name, then what the verdict says, or how to apply.
-func printPlanEnd(out io.Writer, a *platformPlan) {
+// file does not name, then what the verdict says, or how to apply. writeOnly says
+// that the file has values the platform never gives back.
+func printPlanEnd(out io.Writer, a *platformPlan, writeOnly bool) {
 	a.held().printHeld(out)
 	if b := a.Behind; b != nil {
 		fmt.Fprintf(out, "  Changed on the slice since version %d, and apply refuses to undo it:\n    %s\n"+
@@ -391,7 +417,11 @@ func printPlanEnd(out io.Writer, a *platformPlan) {
 	v := a.verdict()
 	switch v.State {
 	case VerdictMatch:
-		fmt.Fprintf(out, "  Nothing to change.\n\n")
+		fmt.Fprintf(out, "  Nothing to change.\n")
+		if writeOnly {
+			fmt.Fprintf(out, "  Secrets, keys and passwords cannot be compared: `drift apply` sends the ones that are set again.\n")
+		}
+		fmt.Fprintln(out)
 		return
 	case VerdictUnread:
 		fmt.Fprintf(out, "  Nothing differs in what could be read.\n")

@@ -8,32 +8,18 @@
 // confirms first, because it is the one direction that exposes the site.
 //
 // Each password is an environment variable REFERENCE (`$NAME`), never a value:
-// the file is committed, and a password in it would be too. The preflight
-// resolves every reference before anything deploys and refuses, naming the
-// variable and the user, when one is unset or empty. No value is ever printed.
+// the file is committed, and a password in it would be too. A user the gate
+// already holds whose variable is not set, or is empty, keeps their password, so
+// one password changes without the others being typed again. A user the gate
+// does not hold needs one, and the platform's plan refuses the file without it.
+// No value is ever printed.
 package project
 
 import (
 	"fmt"
-	"os"
 	"path"
 	"strings"
 )
-
-// siteAuthUser is one credential on the wire. Password is write-only: the
-// api never sends a digest back.
-type siteAuthUser struct {
-	Name     string `json:"name"`
-	Password string `json:"password,omitempty"`
-}
-
-// siteAuthConfig is the body /ops/slice/auth takes and returns.
-type siteAuthConfig struct {
-	Enabled bool           `json:"enabled"`
-	Realm   string         `json:"realm,omitempty"`
-	Paths   []string       `json:"paths,omitempty"`
-	Users   []siteAuthUser `json:"users,omitempty"`
-}
 
 // wholeSite is the one spelling of "every Canvas path".
 const wholeSite = "*"
@@ -127,59 +113,13 @@ func declaredSiteAuth(m *Manifest) (realm string, paths []string, entries []site
 	return realm, paths, entries, nil
 }
 
-// unreadablePassword says why entry's variable cannot be used, or "" when it
-// can. Names only: the value never reaches a message.
-func unreadablePassword(e siteAuthEntry) string {
-	val, set := os.LookupEnv(e.Env)
-	state := ""
-	switch {
-	case !set:
-		state = "not set"
-	case val == "":
-		state = "empty"
-	default:
-		return ""
-	}
-	return fmt.Sprintf("the password for user %q is read from $%s, which is %s", e.User, e.Env, state)
-}
-
-// desiredSiteAuth is the gate the file declares, with every password read from
-// the environment. Every unreadable variable is reported at once.
-func desiredSiteAuth(m *Manifest) (siteAuthConfig, error) {
-	realm, paths, entries, err := declaredSiteAuth(m)
-	if err != nil {
-		return siteAuthConfig{}, err
-	}
-	cfg := siteAuthConfig{Enabled: true, Realm: realm, Paths: paths}
-	var problems []string
-	var fixes []string
-	for _, e := range entries {
-		if p := unreadablePassword(e); p != "" {
-			problems = append(problems, p)
-			fixes = append(fixes, e.Env)
-			continue
-		}
-		cfg.Users = append(cfg.Users, siteAuthUser{Name: e.User, Password: os.Getenv(e.Env)})
-	}
-	switch len(problems) {
-	case 0:
-		return cfg, nil
-	case 1:
-		return siteAuthConfig{}, fmt.Errorf("edge.site_auth: %s. Export it, pass --secret %s=..., "+
-			"or add it to the .env beside the Driftfile", problems[0], fixes[0])
-	default:
-		return siteAuthConfig{}, fmt.Errorf("edge.site_auth: %d passwords cannot be read:\n  - %s\n"+
-			"Export them, pass --secret NAME=... for each, or add them to the .env beside the Driftfile",
-			len(problems), strings.Join(problems, "\n  - "))
-	}
-}
-
-// preflightEdgeSiteAuth runs before the first deploy step: a gate whose
-// passwords cannot be read refuses the file before any of it is applied.
+// preflightEdgeSiteAuth runs before the platform is asked anything: a gate that
+// is not written as one refuses the file. Whether each password is needed is the
+// platform's to say, since it knows which users the gate holds.
 func preflightEdgeSiteAuth(m *Manifest) error {
 	if !m.Slice().Has("edge", "site_auth") {
 		return nil
 	}
-	_, err := desiredSiteAuth(m)
+	_, _, _, err := declaredSiteAuth(m)
 	return err
 }

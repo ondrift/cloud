@@ -14,6 +14,32 @@ func write(t *testing.T, dir, name, content string) {
 	}
 }
 
+// A function nested inside another is no second handler: the file that declares
+// the name at the margin is the one. Where only indented declarations exist,
+// they still count.
+func TestFindCallable_ANestedFunctionIsNotASecondHandler(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "entry.js", "async function handler(req) {}\nmodule.exports = { handler };\n")
+	write(t, dir, "bundle.js", "function wrap() {\n  function handler() {}\n  return handler;\n}\n")
+	got, err := FindCallable(dir, "handler")
+	if err != nil || got.SourceFile != "entry.js" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+
+	only := t.TempDir()
+	write(t, only, "app.js", "if (true) {\n  function handler(req) {}\n}\n")
+	if got, err := FindCallable(only, "handler"); err != nil || got.SourceFile != "app.js" {
+		t.Errorf("an indented declaration alone: %+v, %v", got, err)
+	}
+
+	two := t.TempDir()
+	write(t, two, "a.js", "function handler() {}\n")
+	write(t, two, "b.js", "function handler() {}\n")
+	if _, err := FindCallable(two, "handler"); err == nil {
+		t.Error("two declarations at the margin were taken")
+	}
+}
+
 // A directory's language follows from what is in it. Nothing in the source has
 // to declare it, and no comment marks the file that counts.
 func TestBackendLanguage(t *testing.T) {

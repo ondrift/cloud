@@ -18,6 +18,7 @@ const recordBody = `{
     "atomic": {
       "MaxStorageBytes": 1073741824,
       "MaxNumberOfHoursForLogRetention": 24,
+      "MaxNumberOfRequestsPerMinute": 600,
       "functions": [
         {"name": "get:ping", "memory_bytes": 33554432},
         {"name": "post:rpc", "memory_bytes": 67108864},
@@ -108,6 +109,7 @@ func TestShapeSection_SaysWhatTheSliceHoldsAndCosts(t *testing.T) {
 		"50 connections",
 		"1024 MiB",
 		"24h",
+		"600 requests a minute, for all callers together",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the shape section lacks %q:\n%s", want, got)

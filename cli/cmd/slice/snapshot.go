@@ -253,7 +253,12 @@ func getSnapshotDownloadCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "download <snapshot-id>",
 		Short: "Download a snapshot archive",
-		Args:  cobra.ExactArgs(1),
+		Long: "Downloads a snapshot as an archive on this machine. Know before you do:\n\n" +
+			"The file holds every secret of the slice in cleartext, with its documents, blobs\n" +
+			"and rows. It is written so that only you can read it; delete it when you are done.\n\n" +
+			"No drift command loads a downloaded file back. `drift slice snapshot restore`\n" +
+			"takes the id of a snapshot the platform holds.",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			_, err := common.RequireActiveSlice()
 			if err != nil {
