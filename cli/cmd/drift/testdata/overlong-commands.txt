@@ -25,6 +25,7 @@ drift account token create  # noun, sub-noun and verb: four words as the grammar
 drift account token create <name> --scope slice:read  # noun, sub-noun and verb, and the flag the remedy needs: --scope names what the token may do
 drift account token list  # noun, sub-noun and verb: four words as the grammar is built
 drift account token revoke %s  # noun, sub-noun and verb: four words as the grammar is built
+drift atomic trigger list  # noun, sub-noun and verb: four words as the grammar is built
 drift atomic workers restart %s  # noun, sub-noun and verb: four words as the grammar is built
 drift backbone blob put <bucket> <key> <file>  # noun, sub-noun and verb: four words as the grammar is built
 drift backbone nosql list --collection <name>  # noun, sub-noun and verb, and the flag the remedy needs: --collection names the collection to browse
