@@ -1,0 +1,53 @@
+{
+  "$about": "How every SDK's local server writes a handler's reply under each declared response format (DRIFT_RESPONSE), which is how a slice writes a deployed function's. Each language's reply test reads this file. `json` is compared as parsed JSON, `text` as exact bytes; `content_type` is the header written, or null for none.",
+  "cases": [
+    {
+      "name": "envelope is the default",
+      "response": "",
+      "reply": { "status": 201, "message": "Created", "payload": { "id": 7 } },
+      "status": 201,
+      "content_type": "application/json",
+      "json": { "status": 201, "message": "Created", "payload": { "id": 7 } }
+    },
+    {
+      "name": "json writes the payload as the whole body",
+      "response": "json",
+      "reply": { "status": 200, "message": "OK", "payload": { "ok": true } },
+      "status": 200,
+      "content_type": "application/json",
+      "json": { "ok": true }
+    },
+    {
+      "name": "json keeps the function's own content type",
+      "response": "json",
+      "reply": { "status": 400, "message": "Bad Request", "payload": { "title": "no" }, "headers": { "Content-Type": "application/problem+json" } },
+      "status": 400,
+      "content_type": "application/problem+json",
+      "json": { "title": "no" }
+    },
+    {
+      "name": "raw writes the bytes the payload holds",
+      "response": "raw",
+      "reply": { "status": 200, "message": "OK", "payload": "aGVsbG8=", "headers": { "Content-Type": "text/plain" } },
+      "status": 200,
+      "content_type": "text/plain",
+      "text": "hello"
+    },
+    {
+      "name": "raw answers an empty 202 with no bytes",
+      "response": "raw",
+      "reply": { "status": 202, "message": "Accepted", "payload": "" },
+      "status": 202,
+      "content_type": null,
+      "text": ""
+    },
+    {
+      "name": "raw refuses a payload that is not base64 text",
+      "response": "raw",
+      "reply": { "status": 200, "message": "OK", "payload": { "ok": true } },
+      "status": 500,
+      "content_type": "application/json",
+      "json": { "error": "this function answers raw, so its payload must be a base64 string" }
+    }
+  ]
+}

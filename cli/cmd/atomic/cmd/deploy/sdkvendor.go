@@ -37,6 +37,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -291,6 +292,9 @@ func vendorDriftSDK(lang, stageDir string) error {
 		if rerr != nil {
 			return fmt.Errorf("vendor SDK: %s missing from SDK %s: %w", item.from, tag, rerr)
 		}
+		if item.from == "sdk/package.json" {
+			data = stampSDKVersion(data, tag)
+		}
 		if werr := os.WriteFile(dst, data, 0o644); werr != nil { // #nosec G306
 			return fmt.Errorf("vendor SDK: %w", werr)
 		}
@@ -306,6 +310,28 @@ func vendorDriftSDK(lang, stageDir string) error {
 	}
 	NoteShippedSDK(lang, vendoredSDKRef(tag))
 	return nil
+}
+
+// manifestVersion is a package manifest's version field, and releaseTag an SDK
+// release's tag.
+var (
+	manifestVersion = regexp.MustCompile(`("version"\s*:\s*")[^"]*(")`)
+	releaseTag      = regexp.MustCompile(`^sdk/v(\d+\.\d+\.\d+)$`)
+)
+
+// stampSDKVersion gives the vendored Node package the version of the release it
+// was taken from: the number a release is known by is its tag, and the manifest
+// inside the tag does not carry it. A source that is not a release keeps the
+// manifest's own.
+func stampSDKVersion(manifest []byte, tag string) []byte {
+	m := releaseTag.FindStringSubmatch(tag)
+	at := manifestVersion.FindSubmatchIndex(manifest)
+	if m == nil || at == nil {
+		return manifest
+	}
+	out := append([]byte{}, manifest[:at[3]]...)
+	out = append(out, m[1]...)
+	return append(out, manifest[at[4]:]...)
 }
 
 // probeConstant is the name every interpreted SDK gives the start probe's

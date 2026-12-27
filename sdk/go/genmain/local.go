@@ -8,6 +8,7 @@ import (
 	"os"
 
 	drift "github.com/ondrift/cloud/sdk/go"
+	"github.com/ondrift/cloud/sdk/go/internal/localreply"
 )
 
 // serveLocal serves the handler over HTTP for development outside a slice, on
@@ -49,15 +50,6 @@ func localHandler(handler handlerFunc) http.Handler {
 		defer cancel()
 		resp := handler(ctx, req)
 
-		w.Header().Set("Content-Type", "application/json")
-		for k, v := range resp.Headers {
-			w.Header().Set(k, v)
-		}
-		w.WriteHeader(resp.Status)
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"status":  resp.Status,
-			"message": resp.Message,
-			"payload": resp.Payload,
-		})
+		localreply.Write(w, resp.Status, resp.Message, resp.Payload, resp.Headers)
 	})
 }

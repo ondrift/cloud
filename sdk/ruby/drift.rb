@@ -240,6 +240,22 @@ module Drift
   # back the first time it ran on a slice.
   def self._render_response(resp)
     headers = (resp['headers'] || {}).dup
+    status = resp['status'] || 200
+    mode = ENV['DRIFT_RESPONSE'].to_s
+
+    if mode == 'json'
+      headers['Content-Type'] = 'application/json' unless headers.keys.any? { |k| k.to_s.casecmp?('content-type') }
+      return [status, JSON.generate(resp['payload']), headers]
+    end
+    if mode == 'raw'
+      text = resp['payload'].is_a?(String) ? resp['payload'].delete("\r\n").split('=').first.to_s : nil
+      if text && text.match?(%r{\A[A-Za-z0-9+/]*\z})
+        return [status, text.unpack1('m'), headers]
+      end
+      error = { 'error' => 'this function answers raw, so its payload must be a base64 string' }
+      return [500, JSON.generate(error), { 'Content-Type' => 'application/json' }]
+    end
+
     ct = headers['Content-Type'] || headers['content-type'] || ''
     is_json = ct.empty? || ct == 'application/json' || ct.start_with?('application/json;')
 
@@ -247,7 +263,7 @@ module Drift
       # The payload travels as base64 for the same reason it does on the wire:
       # it may be bytes that are not text at all.
       require 'base64'
-      return [Base64.decode64(resp['payload'].to_s), headers]
+      return [status, Base64.decode64(resp['payload'].to_s), headers]
     end
 
     headers['Content-Type'] = 'application/json'
@@ -256,7 +272,7 @@ module Drift
       'message' => resp['message'],
       'payload' => resp['payload'],
     }
-    [JSON.generate(body), headers]
+    [status, JSON.generate(body), headers]
   end
 
   def self._run_local(handler)
@@ -287,8 +303,7 @@ module Drift
       }
 
       resp = handler.call(req)
-      status = resp['status'] || 200
-      out, out_headers = _render_response(resp)
+      status, out, out_headers = _render_response(resp)
 
       http_resp.status = status
       out_headers.each { |k, v| http_resp[k] = v }
@@ -1117,7 +1132,7 @@ module Drift
     # -------------------------------------------------------------------------
     #
     # uid = the public key. `challenge` mints a one-time nonce; the client signs
-    # the canonical {domain,nonce,pubkey}; `verify` checks the signature and
+    # the canonical {domain,nonce,pubkey,slice}; `verify` checks the signature and
     # returns THIS slice's session JWT. `domain` namespaces the signature per
     # app (replay-safety).
 
@@ -1268,7 +1283,7 @@ module Drift
 
       # Have an already-active device vouch for the session's pending
       # device. `sig` is the client's signature over the canonical
-      # {domain,identity,new_pubkey} message -- computed client-side, never
+      # {domain,identity,new_pubkey,slice} message -- computed client-side, never
       # by this SDK.
       #
       # sealed is an optional opaque string relayed back once complete
@@ -1297,7 +1312,7 @@ module Drift
       # Deactivate target_pubkey in identity's device registry. Any
       # currently-active device may revoke another (or itself);
       # revoking_pubkey is the device doing the revoking, sig its signature
-      # over the canonical {domain,identity,target_pubkey} message.
+      # over the canonical {domain,identity,slice,target_pubkey} message.
       def self.revoke(identity, target_pubkey, revoking_pubkey, sig)
         Drift._call_deed('POST', 'deed/link/revoke', {
           'identity' => identity, 'target_pubkey' => target_pubkey,

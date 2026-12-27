@@ -139,6 +139,26 @@ func TestInstallNodeDeps_SDKOnlyNeedsNoDocker(t *testing.T) {
 	}
 }
 
+// The vendored Node package says the release it came from, whatever number the
+// manifest inside the release carries.
+func TestInstallNodeDeps_TheVendoredPackageHasTheReleasesVersion(t *testing.T) {
+	withStubbedSDK(t)
+	noDockerPATH(t)
+	sdkResolveTag = func() (string, error) { return "sdk/v9.8.7", nil }
+
+	stage := t.TempDir()
+	if err := installNodeDeps(t.TempDir(), stage); err != nil {
+		t.Fatalf("installNodeDeps: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(stage, "node_modules", "@ondrift", "sdk", "package.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"name":"@ondrift/sdk","version":"9.8.7","main":"node/index.js"}`; string(got) != want {
+		t.Errorf("vendored manifest = %s, want %s", got, want)
+	}
+}
+
 // TestInstallPythonDeps_SDKOnlyNeedsNoDocker is the card's "Done when" for
 // Python. The wrapper prepends vendor/ to sys.path, so vendor/drift.py is what
 // makes `import drift` resolve.

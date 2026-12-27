@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ondrift/cloud/sdk/go/internal/localreply"
 	"github.com/ondrift/cloud/sdk/go/internal/probe"
 )
 
@@ -141,16 +142,7 @@ func runLocal(handler func(Request) Response) {
 
 		resp := handler(req)
 
-		w.Header().Set("Content-Type", "application/json")
-		for k, v := range resp.Headers {
-			w.Header().Set(k, v)
-		}
-		w.WriteHeader(resp.Status)
-		json.NewEncoder(w).Encode(map[string]any{ // #nosec G104 -- discarded return is intentional and audited; the call's failure does not affect downstream correctness in this context.
-			"status":  resp.Status,
-			"message": resp.Message,
-			"payload": resp.Payload,
-		})
+		localreply.Write(w, resp.Status, resp.Message, resp.Payload, resp.Headers)
 	})
 
 	// #nosec G114 -- false-positive: see audit baseline.
@@ -1667,7 +1659,7 @@ func (c RealtimeChannel) Presence() (int, error) {
 //
 // Passwordless device-key auth (Ed25519). The client holds a keypair; the uid
 // IS its public key — no accounts, no passwords, no email. Challenge mints a
-// one-time nonce; the client signs the canonical {domain,nonce,pubkey}; Verify
+// one-time nonce; the client signs the canonical {domain,nonce,pubkey,slice}; Verify
 // checks the signature and issues THIS slice's session JWT (sub = pubkey). The
 // slice stores nothing about the user — it just verifies a signature. The
 // client half (keygen + signing + recovery-phrase derivation) is a small
@@ -1689,7 +1681,7 @@ func (keyAuthNS) Challenge(pubkey string) (string, error) {
 	return out.Nonce, nil
 }
 
-// Verify checks the client's signature over the canonical {domain,nonce,pubkey}
+// Verify checks the client's signature over the canonical {domain,nonce,pubkey,slice}
 // and, on success, returns this slice's session JWT (sub = the pubkey). `domain`
 // namespaces the signature to your app (e.g. "myapp-auth-v1") so a signature for
 // one app/slice can't be replayed at another — the client must sign the same
@@ -1830,7 +1822,7 @@ func (linkNS) QR(text string) (string, error) {
 
 // Attest has an already-active device vouch for the session's pending
 // device. sig is the client's signature over the canonical
-// {domain,identity,new_pubkey} message — computed client-side, never by
+// {domain,identity,new_pubkey,slice} message — computed client-side, never by
 // this SDK.
 //
 // sealed is an optional opaque string (variadic for the same reason as
@@ -1874,7 +1866,7 @@ func (linkNS) Complete(sessionID string) (LinkStatus, error) {
 // Revoke deactivates target_pubkey in identity's device registry. Any
 // currently-active device may revoke another (or itself); revokingPubkey
 // is the device doing the revoking, sig its signature over the canonical
-// {domain,identity,target_pubkey} message.
+// {domain,identity,slice,target_pubkey} message.
 func (linkNS) Revoke(identity, targetPubkey, revokingPubkey, sig string) error {
 	_, err := callDeed("POST", "deed/link/revoke", map[string]any{
 		"identity": identity, "target_pubkey": targetPubkey,

@@ -158,6 +158,7 @@ func Run(resolve func(dir string) ([]atomic_cmd.FunctionSpec, error)) *cobra.Com
 				method:     strings.ToLower(method),
 				name:       name,
 				handler:    spec.Handler,
+				response:   spec.Response,
 				port:       port,
 				language:   language,
 				sourceFile: sourceFile,
@@ -246,6 +247,7 @@ type devRunner struct {
 	method     string // get/post/...
 	name       string // route/resource name
 	handler    string // the callable the Driftfile bound this function to
+	response   string // the declared response format: "", "envelope", "json" or "raw"
 	port       int
 	language   string // "native", "python", "node", "ruby", "php", "rust"
 	sourceFile string // filename with extension (e.g., "checkout.py")
@@ -368,11 +370,14 @@ func (r *devRunner) buildAndRun() error {
 // processEnv is the environment every language's function process starts
 // with: this one's, the project's .env, the port, and the Driftfile's declared
 // queues for the SDK's in-process store to create before its first queue call.
+// DRIFT_RESPONSE is the function's declared response format, for the local
+// server to write replies in; it is set even when empty, so that nothing
+// inherited stands in for the declaration.
 func (r *devRunner) processEnv() []string {
 	envs, _ := readDotEnv(filepath.Join(r.srcDir, ".env"))
 	runEnv := os.Environ()
 	runEnv = append(runEnv, envs...)
-	runEnv = append(runEnv, fmt.Sprintf("PORT=%d", r.port))
+	runEnv = append(runEnv, fmt.Sprintf("PORT=%d", r.port), "DRIFT_RESPONSE="+r.response)
 	if q := atomic_cmd.DeclaredQueuesEnv(); q != "" {
 		runEnv = append(runEnv, q)
 	}

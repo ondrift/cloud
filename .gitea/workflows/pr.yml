@@ -408,6 +408,24 @@ jobs:
       - name: ruby — Drift.run serves many calls from one process
         working-directory: sdk
         run: ruby ruby/loop_test.rb
+      - name: node — a SQL call ends at its time limit or its signal
+        working-directory: sdk
+        run: node node/sql_limits_test.js
+      # The local server writes a reply in the declared response format. Every
+      # language reads the same cases, conformance/reply_cases.json; Go's and
+      # Rust's run with their own tests.
+      - name: python — the local server writes the declared response format
+        working-directory: sdk
+        run: python3 python/reply_test.py
+      - name: node — the local server writes the declared response format
+        working-directory: sdk
+        run: node node/reply_test.js
+      - name: ruby — the local server writes the declared response format
+        working-directory: sdk
+        run: ruby ruby/reply_test.rb
+      - name: php — the local server writes the declared response format
+        working-directory: sdk
+        run: php php/reply_test.php
       # THE START CHECK, IN EACH LANGUAGE'S OWN WORDS. Before a deploy replaces
       # the function that serves, the slice starts the new version once with
       # DRIFT_INVOKE=probe1 and stdin closed, and wants one hello line, exit

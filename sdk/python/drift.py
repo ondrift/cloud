@@ -135,12 +135,15 @@ def _run_deployed(handler):
 
 
 def _render_response(resp):
-    """Turn a wrapper's response dict into the bytes and headers to write.
+    """Turn a wrapper's response dict into the status, bytes and headers to write.
 
     Applies the same rule the slice applies to a deployed function
-    (``Atomic::build_func_response``): a Content-Type that is not JSON means
-    ``payload`` is a base64 string to be written raw, and anything else gets the
-    {status, message, payload} envelope.
+    (``Atomic::build_func_response``). DRIFT_RESPONSE carries the response
+    format the Driftfile declares, set by ``drift atomic run``: "json" writes
+    ``payload`` as the whole body, "raw" writes it as the bytes its base64 holds
+    (anything else is answered 500), and unset means a Content-Type that is not
+    JSON writes it raw and anything else gets the {status, message, payload}
+    envelope.
 
     It exists so ``drift atomic run`` and a deployed function disagree about
     nothing. A local server that always enveloped would let someone build a
@@ -148,13 +151,31 @@ def _render_response(resp):
     back the first time it ran on a slice.
     """
     headers = dict(resp.get("headers") or {})
+    status = resp.get("status") or 200
+    mode = os.environ.get("DRIFT_RESPONSE", "")
+
+    if mode == "json":
+        if not any(k.lower() == "content-type" for k in headers):
+            headers["Content-Type"] = "application/json"
+        return status, json.dumps(resp.get("payload")).encode("utf-8"), headers
+    if mode == "raw":
+        payload = resp.get("payload")
+        if isinstance(payload, str):
+            try:
+                text = payload.replace("\r", "").replace("\n", "").split("=")[0]
+                return status, base64.b64decode(text + "=" * (-len(text) % 4), validate=True), headers
+            except ValueError:
+                pass
+        error = {"error": "this function answers raw, so its payload must be a base64 string"}
+        return 500, json.dumps(error).encode("utf-8"), {"Content-Type": "application/json"}
+
     ct = headers.get("Content-Type") or headers.get("content-type") or ""
     is_json = ct == "" or ct == "application/json" or ct.startswith("application/json;")
 
     if not is_json:
         # The payload travels as base64 for the same reason it does on the
         # wire: it may be bytes that are not text at all.
-        return base64.b64decode(str(resp.get("payload", ""))), headers
+        return status, base64.b64decode(str(resp.get("payload", ""))), headers
 
     headers["Content-Type"] = "application/json"
     body = {
@@ -162,7 +183,7 @@ def _render_response(resp):
         "message": resp.get("message"),
         "payload": resp.get("payload"),
     }
-    return json.dumps(body).encode("utf-8"), headers
+    return status, json.dumps(body).encode("utf-8"), headers
 
 
 def _run_local(handler):
@@ -202,8 +223,7 @@ def _run_local(handler):
             }
 
             resp = handler(req)
-            status = resp.get("status", 200)
-            out, out_headers = _render_response(resp)
+            status, out, out_headers = _render_response(resp)
 
             self.send_response(status)
             for k, v in out_headers.items():
@@ -1366,7 +1386,7 @@ backbone = _Backbone()
 class _KeyAuthNS:
     """Passwordless Ed25519 device-key auth (Deed.KeyAuth). uid = the public
     key — no accounts, no passwords, no email. challenge mints a one-time
-    nonce; the client signs the canonical {domain,nonce,pubkey}; verify
+    nonce; the client signs the canonical {domain,nonce,pubkey,slice}; verify
     checks the signature and issues this slice's session JWT (sub = pubkey).
     The client half (keygen + signing + recovery-phrase derivation) is a
     small browser library; see the @ondrift/keyauth memo."""
@@ -1379,7 +1399,7 @@ class _KeyAuthNS:
 
     def verify(self, pubkey, sig, domain):
         """Check the client's signature over the canonical
-        {domain,nonce,pubkey} and, on success, return this slice's session
+        {domain,nonce,pubkey,slice} and, on success, return this slice's session
         JWT (sub = the pubkey). ``domain`` namespaces the signature to your
         app (e.g. "myapp-auth-v1") so a signature for one app/slice can't be
         replayed at another — the client must sign the same domain."""
@@ -1546,7 +1566,7 @@ class _LinkNS:
     def attest(self, identity, session_id, attesting_pubkey, sig, sealed=None):
         """Have an already-active device vouch for the session's pending
         device. ``sig`` is the client's signature over the canonical
-        {domain,identity,new_pubkey} message — computed client-side, never
+        {domain,identity,new_pubkey,slice} message — computed client-side, never
         by this SDK.
 
         ``sealed`` is an optional opaque string relayed back once
@@ -1576,7 +1596,7 @@ class _LinkNS:
         """Deactivate ``target_pubkey`` in ``identity``'s device registry.
         Any currently-active device may revoke another (or itself);
         ``revoking_pubkey`` is the device doing the revoking, ``sig`` its
-        signature over the canonical {domain,identity,target_pubkey}
+        signature over the canonical {domain,identity,slice,target_pubkey}
         message."""
         _call_deed("POST", "deed/link/revoke", {
             "identity": identity,

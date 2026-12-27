@@ -30,6 +30,12 @@
  *   2. be EXPORTED — `module.exports = { myHandler }`.
  *   3. return the 3-tuple `[status, message, payload]` — NOT an object.
  *
+ * What `req` holds: `path`, `headers`, `query`, `body`, and `params` and
+ * `route_pattern` when the route has parameters. `path` is NOT the address the
+ * caller typed. On a slice it is what follows `/api/`, with no leading slash: a
+ * call to /api/items/42 reads "items/42". Under `drift atomic run` it is the
+ * local request's path as sent, with its leading slash.
+ *
  * The signature differs by method, because the wrapper unwraps the body for
  * you on writes:
  *
@@ -128,11 +134,17 @@ function _runDeployed(handler) {
   });
 }
 
-// _renderResponse turns a wrapper's response object into the bytes and headers
-// the local server writes, using the same rule the slice applies to a deployed
-// function (`Atomic::build_func_response`): a Content-Type that is not JSON
-// means `payload` is a base64 string to be written raw, and anything else gets
-// the {status, message, payload} envelope.
+// _renderResponse turns a wrapper's response object into the status, bytes and
+// headers the local server writes, using the same rule the slice applies to a
+// deployed function (`Atomic::build_func_response`). DRIFT_RESPONSE carries the
+// response format the Driftfile declares, set by `drift atomic run`:
+//
+//   "json"  `payload` is the whole body, as JSON.
+//   "raw"   `payload` is a base64 string, written as bytes. Anything else is
+//           answered 500.
+//   unset   a Content-Type that is not JSON means `payload` is base64 to be
+//           written raw, and anything else gets the {status, message, payload}
+//           envelope.
 //
 // It exists so `drift atomic run` and a deployed function disagree about
 // nothing. A local server that always enveloped would let someone build a
@@ -140,6 +152,25 @@ function _runDeployed(handler) {
 // back the first time it ran on a slice.
 function _renderResponse(resp) {
   const headers = Object.assign({}, resp.headers || {});
+  const status = resp.status || 200;
+  const mode = process.env.DRIFT_RESPONSE || "";
+
+  if (mode === "json") {
+    const own = Object.keys(headers).some((k) => k.toLowerCase() === "content-type");
+    if (!own) headers["Content-Type"] = "application/json";
+    return [status, JSON.stringify(resp.payload === undefined ? null : resp.payload), headers];
+  }
+  if (mode === "raw") {
+    if (typeof resp.payload !== "string" || !_isBase64(resp.payload)) {
+      return [
+        500,
+        JSON.stringify({ error: "this function answers raw, so its payload must be a base64 string" }),
+        { "Content-Type": "application/json" },
+      ];
+    }
+    return [status, Buffer.from(resp.payload, "base64"), headers];
+  }
+
   const ct = headers["Content-Type"] || headers["content-type"] || "";
   const isJSON =
     ct === "" || ct === "application/json" || ct.startsWith("application/json;");
@@ -147,10 +178,11 @@ function _renderResponse(resp) {
   if (!isJSON) {
     // The payload travels as base64 for the same reason it does on the wire:
     // it may be bytes that are not text at all.
-    return [Buffer.from(String(resp.payload), "base64"), headers];
+    return [status, Buffer.from(String(resp.payload), "base64"), headers];
   }
   headers["Content-Type"] = "application/json";
   return [
+    status,
     JSON.stringify({
       status: resp.status,
       message: resp.message,
@@ -158,6 +190,12 @@ function _renderResponse(resp) {
     }),
     headers,
   ];
+}
+
+// Whether a slice reads s as base64: the standard alphabet up to the padding,
+// line breaks aside.
+function _isBase64(s) {
+  return /^[A-Za-z0-9+/]*$/.test(s.replace(/[\r\n]/g, "").split("=")[0]);
 }
 
 function _runLocal(handler) {
@@ -192,8 +230,8 @@ function _runLocal(handler) {
 
     try {
       const resp = await handler(funcReq);
-      const [body, headers] = _renderResponse(resp);
-      res.writeHead(resp.status || 200, headers);
+      const [status, body, headers] = _renderResponse(resp);
+      res.writeHead(status, headers);
       res.end(body);
     } catch (err) {
       res.writeHead(500, { "Content-Type": "application/json" });
@@ -238,9 +276,38 @@ function _initBackboneTransport(rawUrl) {
 // extraHeaders is an optional plain object merged in ahead of Content-Type —
 // today its one caller is Deed.Pocket, whose routes are JWT-gated and need
 // an Authorization: Bearer header (see _callAuth below).
-function _backboneRequest(method, path, body, contentType, extraHeaders) {
+// The longest delay a Node timer holds.
+const MAX_TIMEOUT_MS = 2147483647;
+
+// _callEnded is the error of a call that its caller's limit or signal ended.
+function _callEnded(name, method, path, why, sent, cause) {
+  const after = sent ? "; it may still have run" : "; nothing was sent";
+  const err = new Error(`drift: backbone ${method} ${path}: ${why}${after}`, { cause });
+  err.name = name;
+  return err;
+}
+
+// _checkLimits refuses a time limit no timer can keep, and a call whose signal
+// has already been aborted, before anything is sent.
+function _checkLimits(method, path, limits) {
+  const { timeoutMs, signal } = limits || {};
+  if (timeoutMs !== undefined && timeoutMs !== null) {
+    if (typeof timeoutMs !== "number" || !(timeoutMs > 0 && timeoutMs <= MAX_TIMEOUT_MS)) {
+      throw new Error(`drift: timeoutMs must be a number from 1 to ${MAX_TIMEOUT_MS}, got ${timeoutMs}`);
+    }
+  }
+  if (signal && signal.aborted) {
+    throw _callEnded("AbortError", method, path, "aborted", false, signal.reason);
+  }
+}
+
+// `limits` is an optional { timeoutMs, signal }. Either one ends the wait, and
+// closes the connection the call held, so it does not stay taken. The time
+// limit covers the wait for a free connection too.
+function _backboneRequest(method, path, body, contentType, extraHeaders, limits) {
   const http = require("http");
   if (_backboneRequestOpts === null) _initBackboneTransport(_getBackboneUrl());
+  const { timeoutMs, signal } = limits || {};
 
   return new Promise((resolve, reject) => {
     const headers = Object.assign({}, extraHeaders);
@@ -250,25 +317,52 @@ function _backboneRequest(method, path, body, contentType, extraHeaders) {
       path: "/" + path,
       headers,
     });
+    let timer;
+    let onAbort;
+    const done = () => {
+      clearTimeout(timer);
+      if (onAbort) signal.removeEventListener("abort", onAbort);
+    };
+    const fail = (err) => {
+      done();
+      reject(err);
+    };
     const req = http.request(opts, (resp) => {
       const chunks = [];
       resp.on("data", (c) => chunks.push(c));
       resp.on("end", () => {
+        done();
         resolve({ status: resp.statusCode, body: Buffer.concat(chunks) });
       });
+      resp.on("error", fail);
     });
-    req.on("error", reject);
+    req.on("error", fail);
+    // The promise is rejected here and not by the request's error: a request
+    // still waiting for a connection reports nothing until it gets one.
+    const end = (name, why, cause) => {
+      // A request with no connection yet has put nothing on the wire.
+      fail(_callEnded(name, method, path, why, req.socket !== null, cause));
+      req.destroy();
+    };
+    if (timeoutMs) {
+      timer = setTimeout(() => end("TimeoutError", `no reply within ${timeoutMs} ms`), timeoutMs);
+    }
+    if (signal) {
+      onAbort = () => end("AbortError", "aborted", signal.reason);
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
     if (body) req.write(body);
     req.end();
   });
 }
 
-async function _call(method, path, body) {
+async function _call(method, path, body, limits) {
+  _checkLimits(method, path, limits);
   const base = _getBackboneUrl();
   if (!base) return _callLocal(method, path, body);
 
   const payload = body !== undefined && body !== null ? JSON.stringify(body) : null;
-  const { status, body: respBody } = await _backboneRequest(method, path, payload);
+  const { status, body: respBody } = await _backboneRequest(method, path, payload, undefined, undefined, limits);
   // A non-2xx response body is an ERROR, not data — matches Go's
   // callBackboneHTTP and Deed's _callChecked below. Without this, a
   // 404/409/etc body (e.g. Secret.get on an undeclared name, a lock
@@ -1241,45 +1335,70 @@ function _sqlRows(resp) {
 //      one itself, producing `//sql/query`.
 //   3. No status check, so a 4xx body would have been parsed as data — the
 //      exact bug `_call`'s own comment was added to fix for everyone else.
+/**
+ * One SQL database. Every method takes, as its last argument, an optional
+ * `{ timeoutMs, signal }`: a time limit in milliseconds and an AbortSignal.
+ * With neither, a call waits for its reply however long that takes.
+ *
+ *   await db.query('SELECT * FROM slots', [], { timeoutMs: 3000 });
+ *   await db.execute('UPDATE slots SET taken=1 WHERE id=?', [7], { signal });
+ *
+ * A call that is ended this way throws an error named "TimeoutError" or
+ * "AbortError". What the caller knows then: nothing about the statement. It
+ * may still have run, or be running. Only an error that says "nothing was
+ * sent" means it did not. So do not repeat a write on this error unless
+ * repeating it is harmless, and read the data to learn what happened.
+ *
+ * Inside a transaction:
+ *   - a `commit` ended this way may have committed;
+ *   - a `begin` ended this way may have opened a transaction nobody holds, and
+ *     the slice rolls it back after 30 seconds without a statement;
+ *   - `transaction(fn, limits)` gives its limits to each call it makes, and a
+ *     call that passes its own replaces them. The rollback after a failure
+ *     keeps the time limit and ignores the signal, so that an aborted
+ *     transaction is still rolled back.
+ */
 function sql(name) {
   return {
-    async query(sqlText, args) {
-      return _sqlRows(await _call('POST', 'sql/query', { db: name, sql: sqlText, args: _sqlArgs(args) }));
+    async query(sqlText, args, limits) {
+      return _sqlRows(await _call('POST', 'sql/query', { db: name, sql: sqlText, args: _sqlArgs(args) }, limits));
     },
-    async execute(sqlText, args) {
-      return (await _call('POST', 'sql/execute', { db: name, sql: sqlText, args: _sqlArgs(args) })) || {};
+    async execute(sqlText, args, limits) {
+      return (await _call('POST', 'sql/execute', { db: name, sql: sqlText, args: _sqlArgs(args) }, limits)) || {};
     },
-    async begin() {
-      const { tx } = (await _call('POST', 'sql/begin', { db: name })) || {};
+    async begin(limits) {
+      const { tx } = (await _call('POST', 'sql/begin', { db: name }, limits)) || {};
       return _sqlTx(name, tx);
     },
-    async transaction(fn) {
-      const tx = await this.begin();
+    async transaction(fn, limits) {
+      const { tx: token } = (await _call('POST', 'sql/begin', { db: name }, limits)) || {};
+      const tx = _sqlTx(name, token, limits);
       try {
         const out = await fn(tx);
         await tx.commit();
         return out;
       } catch (e) {
-        try { await tx.rollback(); } catch (_) { /* ignore */ }
+        try { await tx.rollback({ timeoutMs: limits && limits.timeoutMs, signal: undefined }); } catch (_) { /* ignore */ }
         throw e;
       }
     },
   };
 }
 
-function _sqlTx(db, token) {
+function _sqlTx(db, token, defaults) {
+  const within = (limits) => Object.assign({}, defaults, limits);
   return {
-    async query(sqlText, args) {
-      return _sqlRows(await _call('POST', 'sql/query', { db, sql: sqlText, args: _sqlArgs(args), tx: token }));
+    async query(sqlText, args, limits) {
+      return _sqlRows(await _call('POST', 'sql/query', { db, sql: sqlText, args: _sqlArgs(args), tx: token }, within(limits)));
     },
-    async execute(sqlText, args) {
-      return (await _call('POST', 'sql/execute', { db, sql: sqlText, args: _sqlArgs(args), tx: token })) || {};
+    async execute(sqlText, args, limits) {
+      return (await _call('POST', 'sql/execute', { db, sql: sqlText, args: _sqlArgs(args), tx: token }, within(limits))) || {};
     },
-    async commit() {
-      await _call('POST', 'sql/commit', { tx: token });
+    async commit(limits) {
+      await _call('POST', 'sql/commit', { tx: token }, within(limits));
     },
-    async rollback() {
-      await _call('POST', 'sql/rollback', { tx: token });
+    async rollback(limits) {
+      await _call('POST', 'sql/rollback', { tx: token }, within(limits));
     },
   };
 }
@@ -1324,9 +1443,11 @@ const realtime = {
 // ─── KeyAuth (Deed.keyauth) ────────────────────────────────────────────────────
 //
 // Passwordless Ed25519 device-key auth. uid = the public key. challenge mints a
-// one-time nonce; the client signs the canonical {domain,nonce,pubkey}; verify
-// checks the signature and returns THIS slice's session JWT (sub = pubkey). The
-// client half (keygen + recovery phrase) is the @ondrift/keyauth library.
+// one-time nonce; the client signs the canonical {domain,nonce,pubkey,slice}
+// (compact JSON, the keys in that order; slice is what deed.jwt.sliceId()
+// answers); verify checks the signature and returns THIS slice's session JWT
+// (sub = pubkey). The client half (keygen + recovery phrase) is the
+// @ondrift/keyauth library.
 const keyauth = {
   challenge: async (pubkey) => {
     const resp = await _callChecked("POST", "keyauth/challenge", { pubkey });
@@ -1471,7 +1592,7 @@ const link = {
 
   /**
    * Has an already-active device vouch for the session's pending device. sig
-   * is the client's signature over the canonical {domain,identity,new_pubkey}
+   * is the client's signature over the canonical {domain,identity,new_pubkey,slice}
    * message — computed client-side, never by this SDK.
    *
    * opts.sealed is an optional opaque string relayed back once complete
@@ -1499,7 +1620,7 @@ const link = {
    * Deactivates targetPubkey in identity's device registry. Any currently-
    * active device may revoke another (or itself); revokingPubkey is the
    * device doing the revoking, sig its signature over the canonical
-   * {domain,identity,target_pubkey} message.
+   * {domain,identity,slice,target_pubkey} message.
    */
   revoke: (identity, targetPubkey, revokingPubkey, sig) =>
     _callChecked("POST", "deed/link/revoke", {
