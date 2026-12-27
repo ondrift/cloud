@@ -78,6 +78,7 @@ block it can hold.
 | `drift atomic metrics <name>` | Request count, error rate, average duration. |
 | `drift atomic redeploy\|rollback\|history <name>` | Manage deployed versions. |
 | `drift atomic trigger\|alert\|egress\|auth <name>` | Configure triggers, alerts, outbound egress, and API-key auth. Egress is declared in the Driftfile's `edge.egress` block: no egress block leaves the slice open (the default), a block that names hosts without a mode is an allowlist of them, and a bare host admits every port on it. |
+| `drift atomic trigger list\|run <name>` | `list` shows each schedule's last run (when, whether it worked, why not) and next run, in UTC; the last run is kept until the slice restarts. `run` starts a schedule now and returns once it has started. |
 | `drift atomic backend list` | List your backends (single-language backends) and the functions each contains. |
 
 A function or worker is removed by deleting its block from the Driftfile and running `drift apply`: the plan names the removal and the code, triggers and history that go with it.
