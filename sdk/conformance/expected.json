@@ -144,6 +144,29 @@
     "expect": "error"
   },
 
+  "sql_local_rows": {
+    "why": "`drift atomic run --sql` names a local database in DRIFT_SQL_URL, and a query answers with its rows. An SDK that does not read the name answers from its in-process store, which has no SQL, so the function gets an error or no rows.",
+    "expect": [{"db": "conformance"}]
+  },
+
+  "sql_local_calls": {
+    "why": "A query, an execute, a committed transaction and a rolled back one each reach the local database on the route a slice serves, and every statement inside a transaction carries its token. An SDK that sent one of them elsewhere would run a transaction only in part.",
+    "expect": [
+      "/sql/query",
+      "/sql/execute",
+      "/sql/begin",
+      "/sql/query t1",
+      "/sql/commit t1",
+      "/sql/begin",
+      "/sql/rollback t1"
+    ]
+  },
+
+  "sql_local_leaves_deed_refused": {
+    "why": "THE CONTROL for the two above. A local database gives a run no login: Deed still answers that it needs a slice.",
+    "expect": true
+  },
+
   "edge_slice_url": {
     "why": "Edge.Slice(name) reaches the slice a link names. The driver links `billing-api` by setting DRIFT_LINK_BILLING_API_URL to a loopback peer under /base/, calls GET /api/events, and reports the path the peer saw. The name's dash becomes an underscore in the variable, and the base path is kept, so a wrong variable or a dropped base both show here.",
     "expect": "/base/api/events"

@@ -79,6 +79,24 @@ unless SLICE.empty?
 end
 
 # A declared queue, named the way the CLI names it for a local run.
+# The SQL calls, against the database DRIFT_SQL_URL names.
+begin
+  db = Drift::Backbone.sql('conformance')
+  OUT['sql_local_rows'] = db.query('SELECT 1')
+  db.execute('DELETE FROM t')
+  db.transaction { |tx| tx.query('SELECT 1') }
+  db.begin.rollback
+  OUT['sql_local_calls'] = db.query('log').map { |row| row['call'] }
+rescue StandardError => e
+  OUT['sql_local_rows'] = e.message
+end
+OUT['sql_local_leaves_deed_refused'] = begin
+  Drift::Deed::Vault.get('conformance')
+  false
+rescue StandardError
+  true
+end
+
 ENV['DRIFT_DECLARED_QUEUES'] = 'conformance-declared'
 OUT['declared_queue_pop_empty'] = attempt(same) { Drift::Backbone.queue('conformance-declared').pop }
 
