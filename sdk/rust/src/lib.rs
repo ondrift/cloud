@@ -762,6 +762,34 @@ fn call_raw(method: &str, path: &str, data_bytes: &[u8], content_type: &str) -> 
     }
 }
 
+// A read of one value, which keeps apart what `call` does not: a value, no such
+// value (Ok(None), a 404), and a refusal or a call that never arrived (Err). A
+// refusal's body is never a value: a handler compares a secret with what a
+// caller sent, and the refusal's words are the same on every slice.
+fn read_value(path: &str) -> Result<Option<Value>, String> {
+    let base = get_backbone_url();
+    if base.is_empty() {
+        return Ok(call_local("GET", path, None));
+    }
+    let what = path.split('?').next().unwrap_or(path);
+    match ureq::request("GET", &format!("{base}/{path}")).call() {
+        Ok(resp) if resp.status() == 204 => Ok(None),
+        Ok(resp) => {
+            let text = resp.into_string().map_err(|e| format!("drift: backbone {what}: {e}"))?;
+            if text.is_empty() {
+                return Ok(None);
+            }
+            Ok(Some(serde_json::from_str(&text).unwrap_or(Value::String(text))))
+        }
+        Err(ureq::Error::Status(404, _)) => Ok(None),
+        Err(ureq::Error::Status(code, resp)) => {
+            let text = resp.into_string().unwrap_or_default();
+            Err(format!("drift: backbone {what}: HTTP {code}: {}", text.trim()))
+        }
+        Err(e) => Err(format!("drift: backbone {what}: {e}")),
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Local in-memory backbone (used when BACKBONE_URL is unset, i.e. local dev)
 // ---------------------------------------------------------------------------
@@ -1195,21 +1223,46 @@ pub mod backbone {
     pub mod secret {
         use crate::*;
 
+        /// The secret's value.
+        ///
+        /// # Panics
+        ///
+        /// On a slice, when the secret cannot be read: the function does not
+        /// declare it in its `secrets` list, or it has no value yet. The call
+        /// fails and the reason is in the log. An empty text in its place would
+        /// match a caller who sent no key. A handler that can do without the
+        /// secret asks with [`try_get`].
+        ///
+        /// In a local run a secret that is not set is empty.
+        pub fn get(name: &str) -> String {
+            try_get(name).unwrap_or_else(|e| panic!("{e}"))
+        }
+
+        /// The secret's value, or why it cannot be read.
+        ///
         /// Read order:
         ///   1. `DRIFT_SECRET_<NAME>` env var — set by the runner from the
         ///      function's Driftfile `secrets:` list. Only path that works
         ///      in production: backbone `/secret/get` is SAT-guarded and the
         ///      subprocess does not hold the SAT.
-        ///   2. HTTP fallback — local-dev only. In production, returns 401.
-        pub fn get(name: &str) -> String {
+        ///   2. HTTP fallback — local-dev only. In production, refused.
+        pub fn try_get(name: &str) -> Result<String, String> {
             let env_key = format!("DRIFT_SECRET_{}", name.to_uppercase());
             if let Ok(v) = std::env::var(&env_key) {
-                return v;
+                return Ok(v);
             }
-            match call("GET", &format!("secret/get?name={}", percent_encode(name)), None) {
-                Some(Value::String(s)) => s,
-                Some(v) => serde_json::to_string(&v).unwrap_or_default(),
-                None => String::new(),
+            let none = || {
+                format!("drift: secret {name}: this function has none by that name: list it in the function's `secrets` in the Driftfile and give it a value")
+            };
+            match read_value(&format!("secret/get?name={}", percent_encode(name))) {
+                Ok(Some(Value::String(s))) => Ok(s),
+                Ok(Some(v)) => Ok(v.to_string()),
+                Ok(None) if get_backbone_url().is_empty() => Ok(String::new()),
+                Ok(None) => Err(none()),
+                // A slice hands a function its secrets with the call and refuses
+                // to be asked for one, so this one was not handed over.
+                Err(e) if e.contains(": HTTP 401: ") => Err(none()),
+                Err(e) => Err(e),
             }
         }
 
@@ -1244,8 +1297,10 @@ pub mod backbone {
     pub mod cache {
         use crate::*;
 
+        /// The value kept under the key, or `None` when there is none or it could
+        /// not be read.
         pub fn get(key: &str) -> Option<Value> {
-            call("GET", &format!("cache/get?key={}", percent_encode(key)), None)
+            read_value(&format!("cache/get?key={}", percent_encode(key))).ok().flatten()
         }
 
         pub fn set(key: &str, value: Value, ttl: u64) {
