@@ -126,6 +126,12 @@ A slice that runs an older platform version cannot run flows. Deploying or testi
 
 ### Canvas — static sites
 
+| Command | Description |
+|---------|-------------|
+| `drift canvas history [path]` | The live version of the site at `path` (`/` by default) and the earlier versions the slice keeps of it. |
+| `drift canvas rollback <path> <#>` | Put an earlier version back: `1` is the one live before this one. The next `drift apply` publishes the folder again. |
+| `drift canvas forget <path>` | Delete the earlier versions of the site. Asks first; `--yes` skips. |
+
 A site is declared in the Driftfile (`canvas { site "/" { dir = "./site" } }`) and uploaded by `drift apply`, served same-origin with your functions. There is no separate deploy command. An apply uploads a site only when its files or its route differ from what the slice holds, and `drift plan` says which.
 
 ### The Driftfile
