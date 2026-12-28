@@ -235,6 +235,13 @@ async function main() {
   // header it received, null when the header is absent.
   const http = require("http");
   const peer = http.createServer((req, res) => {
+    const statement = req.url.startsWith("/sql/") ? req.url.slice("/sql/".length) : null;
+    if (statement !== null) {
+      req.resume();
+      res.writeHead(statement === "begin" ? 200 : 400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(statement === "begin" ? { tx: "t1" } : { error: `conformance refuses ${statement}` }));
+      return;
+    }
     const slice = req.headers["x-drift-slice"];
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ path: new URL(req.url, "http://peer").pathname, slice: slice === undefined ? null : slice }));
@@ -265,6 +272,29 @@ async function main() {
     fail(`edge.slice request with a caller identity: ${e.message}`);
   }
   delete process.env.DRIFT_SLICE;
+
+  // ── Refused SQL ───────────────────────────────────────────────────────────
+  // The peer is the database from here on. The SDK reads BACKBONE_URL once, so
+  // it is loaded again.
+  process.env.BACKBONE_URL = process.env.DRIFT_SQL_URL = `http://127.0.0.1:${peer.address().port}`;
+  delete require.cache[require.resolve("../node/index.js")];
+  const db = require("../node/index.js").backbone.sql("conformance");
+  const says = async (statement, fn) => {
+    try {
+      await fn();
+      return false;
+    } catch (e) {
+      return e.message.includes("HTTP 400") && e.message.includes(`conformance refuses ${statement}`);
+    }
+  };
+  out.sql_refused_query = await says("query", () => db.query("SELECT 1"));
+  out.sql_refused_execute = await says("execute", () => db.execute("DELETE FROM t"));
+  try {
+    const tx = await db.begin();
+    out.sql_refused_commit = await says("commit", () => tx.commit());
+  } catch (e) {
+    fail(`sql begin: ${e.message}`);
+  }
   peer.closeAllConnections();
   peer.close();
 

@@ -216,13 +216,23 @@ Thread.new do
     sock = peer.accept
     _, target, = sock.gets.to_s.split(' ', 3)
     slices = []
+    length = 0
     while (line = sock.gets)
       break if line.strip.empty?
       k, v = line.split(':', 2)
       slices << v.strip if k.to_s.strip.downcase == 'x-drift-slice'
+      length = v.to_i if k.to_s.strip.downcase == 'content-length'
     end
-    body = JSON.generate({ 'path' => target.to_s.split('?', 2).first, 'slice' => slices.empty? ? nil : slices.join(',') })
-    sock.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n#{body}")
+    sock.read(length)
+    status = '200 OK'
+    if target.to_s.start_with?('/sql/')
+      statement = target.delete_prefix('/sql/')
+      status = '400 Bad Request' unless statement == 'begin'
+      body = JSON.generate(statement == 'begin' ? { 'tx' => 't1' } : { 'error' => "conformance refuses #{statement}" })
+    else
+      body = JSON.generate({ 'path' => target.to_s.split('?', 2).first, 'slice' => slices.empty? ? nil : slices.join(',') })
+    end
+    sock.write("HTTP/1.1 #{status}\r\nContent-Type: application/json\r\nContent-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n#{body}")
     sock.close
   end
 rescue IOError
@@ -253,6 +263,27 @@ rescue StandardError => e
   fail_with("Edge.slice request with a caller identity: #{e.message}")
 end
 ENV.delete('DRIFT_SLICE')
+
+# -- Refused SQL -------------------------------------------------------------
+# The peer is the database from here on. The SDK reads BACKBONE_URL once, so
+# what it read is forgotten.
+ENV['BACKBONE_URL'] = ENV['DRIFT_SQL_URL'] = "http://127.0.0.1:#{peer.addr[1]}"
+Drift.instance_variable_set(:@backbone_url, nil)
+db = Drift::Backbone.sql('conformance')
+says = lambda do |statement, &call|
+  call.call
+  false
+rescue StandardError => e
+  e.message.include?('HTTP 400') && e.message.include?("conformance refuses #{statement}")
+end
+OUT['sql_refused_query'] = says.call('query') { db.query('SELECT 1') }
+OUT['sql_refused_execute'] = says.call('execute') { db.execute('DELETE FROM t') }
+begin
+  tx = db.begin
+rescue StandardError => e
+  fail_with("sql begin: #{e.message}")
+end
+OUT['sql_refused_commit'] = says.call('commit') { tx.commit }
 peer.close
 
 begin
