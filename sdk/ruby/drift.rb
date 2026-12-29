@@ -368,8 +368,12 @@ module Drift
   end
 
   def self._call(method, path, body = nil)
-    return _call_local(method, path, body) if _get_backbone_url.empty?
-    code, resp_body = _backbone_http(method, path, body ? JSON.generate(body) : nil, 'application/json')
+    # `drift atomic run --sql` sets DRIFT_SQL_URL: a local database that takes
+    # the SQL calls.
+    base = path.start_with?('sql/') ? ENV['DRIFT_SQL_URL'].to_s : ''
+    base = _get_backbone_url if base.empty?
+    return _call_local(method, path, body) if base.empty?
+    code, resp_body = _backbone_http(method, path, body ? JSON.generate(body) : nil, 'application/json', base: base)
     _check_backbone_status!(code, resp_body, path)
     return nil if code == 204 || resp_body.nil? || resp_body.empty?
     begin

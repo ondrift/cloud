@@ -126,6 +126,12 @@ The platform makes the plan. It is sent the Driftfile, the files it names, the
 digest of each function's code and each site's folder, and the variables the
 file reads, and no other part of this terminal's environment.
 
+A site whose earlier version was put back (drift canvas rollback) is published
+again from its folder by the next apply, and the plan says so: "files changed
+(digest ab12… → cd34…): the version put back on 2026-12-27 is replaced", or, for
+a site the slice holds no digest for, "the version put back on 2026-12-27 is
+replaced by the folder".
+
 A script reads the verdict from the exit status with --exit-code: 0 when it is a
 match, 2 when it is create or differs, 3 when it is unread, 1 when the plan
 fails. Without the flag a difference exits 0. A domain that needs a person does

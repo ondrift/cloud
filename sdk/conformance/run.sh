@@ -63,7 +63,8 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SDK="$(cd "$HERE/.." && pwd)"
 PROGRAM_DIR="$(mktemp -d)"
-trap 'rm -rf "$PROGRAM_DIR"' EXIT
+sql_fake=""
+trap '[ -n "$sql_fake" ] && kill "$sql_fake"; rm -rf "$PROGRAM_DIR"' EXIT
 
 strict=0
 slice=""
@@ -86,6 +87,18 @@ if [ -n "$slice" ]; then
 	only=(--only queue_)
 fi
 [ ${#langs[@]} -eq 0 ] && langs=(go node python ruby php rust)
+
+# The sql_local_ cases run against the database a local run names in
+# DRIFT_SQL_URL. The other cases keep the in-process store.
+if [ -z "$slice" ]; then
+	python3 "$HERE/sql_fake.py" >"$PROGRAM_DIR/sql-port" &
+	sql_fake=$!
+	for _ in $(seq 50); do
+		[ -s "$PROGRAM_DIR/sql-port" ] && break
+		sleep 0.1
+	done
+	export DRIFT_SQL_URL="http://127.0.0.1:$(cat "$PROGRAM_DIR/sql-port")"
+fi
 
 pass=0
 fail=0

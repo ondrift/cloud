@@ -358,7 +358,7 @@ pub fn queue_validator(body: Value, _req: Value) -> (i64, &'static str, Value) {
 **Backbone** — the sole entrypoint for state (`drift_sdk::backbone::*`)
 ```rust
 use drift_sdk::backbone::{secret, cache, nosql, queue, blob, lock, sql, realtime};
-secret::get("API_KEY");                                       // set(k, v), delete(k)
+secret::get("API_KEY");                                       // panics when the function has none by that name; try_get -> Result; set(k, v), delete(k)
 let c = nosql::collection("orders");
 c.insert(doc); c.get(id); c.read(key); c.list(Some(filter)); c.delete(key); c.drop();
 cache::set("k", v, 60); cache::get("k"); cache::delete("k");

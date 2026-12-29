@@ -1087,6 +1087,7 @@ func (c *compiler) compileSites(sites []dfSite) {
 		ptr := fmt.Sprintf("/canvas/sites/%d", i)
 		what := fmt.Sprintf("site %q", s.Path)
 		c.at(ptr, s.PathRange, what)
+		headers := c.siteHeaders(s, what)
 		dir, ok := c.ev.str(s.Dir, what+": dir")
 		if !ok {
 			if !present(s.Dir) {
@@ -1100,6 +1101,9 @@ func (c *compiler) compileSites(sites []dfSite) {
 		// stores under the slug `default`.
 		if s.Path != "/" {
 			e["path"] = s.Path
+		}
+		if len(headers) > 0 {
+			e["headers"] = headers
 		}
 		list = append(list, e)
 	}
