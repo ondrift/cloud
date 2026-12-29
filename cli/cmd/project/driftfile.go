@@ -383,7 +383,18 @@ type dfSite struct {
 	Path      string         `hcl:"path,label"`
 	PathRange hcl.Range      `hcl:"path,label_range"`
 	Dir       hcl.Expression `hcl:"dir,optional"`
+	Headers   []dfHeaders    `hcl:"headers,block"`
 	DefRange  hcl.Range      `hcl:",def_range"`
+}
+
+// dfHeaders is one `headers "<path>"` block of a site. Its attributes are header
+// names, read from the body so that a name a site may not set is refused in words
+// (siteheaders.go).
+type dfHeaders struct {
+	Path      string    `hcl:"path,label"`
+	PathRange hcl.Range `hcl:"path,label_range"`
+	Body      hcl.Body  `hcl:",remain"`
+	DefRange  hcl.Range `hcl:",def_range"`
 }
 
 type dfEdge struct {

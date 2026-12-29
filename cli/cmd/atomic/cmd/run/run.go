@@ -22,16 +22,19 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	atomic_cmd "github.com/ondrift/cloud/cli/cmd/atomic/cmd/deploy"
 	atomic_common "github.com/ondrift/cloud/cli/cmd/atomic/common"
+	"github.com/ondrift/cloud/cli/cmd/atomic/localsql"
 
 	"github.com/fsnotify/fsnotify"
 	"github.com/spf13/cobra"
@@ -94,15 +97,21 @@ func Run(resolve func(dir string) ([]atomic_cmd.FunctionSpec, error)) *cobra.Com
 	var portOverride int
 	var quiet bool
 	var pick string
+	var withSQL bool
 	cmd := &cobra.Command{
 		Use:   "run [function folder]",
 		Short: "Run a declared function locally with hot reload",
 		Long: "Serve one of the project's functions on localhost, rebuilding it whenever the " +
 			"source changes.\n\nWhich function, and everything about it, comes from the " +
 			"Driftfile. A folder declaring several needs --function to say which one to run. " +
-			"Workers are not served here: they run on a slice, after `drift apply`.",
-		Example: "  drift atomic run ./atomic\n  drift atomic run ./atomic --function post:users",
-		Args:    cobra.ExactArgs(1),
+			"Workers are not served here: they run on a slice, after `drift apply`.\n\n" +
+			"With --sql the function gets the Driftfile's SQL databases as SQLite files on " +
+			"this computer, filled from their schema, migrations and seed. They are new on each " +
+			"run, keep their data while the command runs, and are removed when you stop it. " +
+			"Login (Deed) still needs a slice.",
+		Example: "  drift atomic run ./atomic\n  drift atomic run ./atomic --function post:users\n" +
+			"  drift atomic run ./atomic --sql",
+		Args: cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			srcDir := args[0]
 			absSrc, err := filepath.Abs(srcDir)
@@ -139,6 +148,24 @@ func Run(resolve func(dir string) ([]atomic_cmd.FunctionSpec, error)) *cobra.Com
 				port = 3000
 			}
 
+			// The databases come first: a file that fails to apply stops the run
+			// before anything is announced, installed or built.
+			var database *localsql.Server
+			var databaseDir string
+			if withSQL {
+				if databaseDir, err = os.MkdirTemp("", "drift_atomic_sql_*"); err != nil {
+					return fmt.Errorf("create temp dir: %w", err)
+				}
+				defer os.RemoveAll(databaseDir)
+				if database, err = startSQL(databaseDir, localsql.Declared()); err != nil {
+					return err
+				}
+				defer database.Close()
+				if !quiet {
+					fmt.Printf("🗄️  SQL databases are in %s until you stop this command\n", databaseDir)
+				}
+			}
+
 			if !quiet {
 				fmt.Printf("▶️  Running %s function '%s /%s' on http://localhost:%d\n", language, strings.ToUpper(method), name, port)
 			}
@@ -153,6 +180,7 @@ func Run(resolve func(dir string) ([]atomic_cmd.FunctionSpec, error)) *cobra.Com
 
 			// Initial sync & start
 			runner := &devRunner{
+				database:   database,
 				srcDir:     absSrc,
 				workDir:    workDir,
 				method:     strings.ToLower(method),
@@ -178,6 +206,21 @@ func Run(resolve func(dir string) ([]atomic_cmd.FunctionSpec, error)) *cobra.Com
 				log.Printf("initial build failed, staying in watch mode: %v", err)
 			}
 
+			// Ctrl+C ends the process without running the deferred cleanup, which
+			// would leave the database files behind.
+			if database != nil {
+				stop := make(chan os.Signal, 1)
+				signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+				go func() {
+					<-stop
+					runner.stopProcess()
+					database.Close()
+					_ = os.RemoveAll(databaseDir)
+					_ = os.RemoveAll(workDir)
+					os.Exit(0)
+				}()
+			}
+
 			// Start watching for changes (recursive)
 			return runner.watchAndReload()
 		},
@@ -186,8 +229,18 @@ func Run(resolve func(dir string) ([]atomic_cmd.FunctionSpec, error)) *cobra.Com
 	cmd.Flags().IntVar(&portOverride, "port", 0, "Bind to this port (default 3000)")
 	cmd.Flags().BoolVar(&quiet, "quiet", false, "Suppress the startup banner")
 	cmd.Flags().StringVar(&pick, "function", "", "Which declared function to run, by name (e.g. post:users)")
+	cmd.Flags().BoolVar(&withSQL, "sql", false, "Give the function the Driftfile's SQL databases, as SQLite files on this computer")
 
 	return cmd
+}
+
+// startSQL serves the declared databases from dir.
+func startSQL(dir string, databases []localsql.Database) (*localsql.Server, error) {
+	if len(databases) == 0 {
+		return nil, errors.New("--sql gives the function the Driftfile's SQL databases, and it declares none: " +
+			"add an `sql` block to `backbone`")
+	}
+	return localsql.Start(dir, databases)
 }
 
 // functionsOnly drops the Workers from a folder's declarations. This command serves
@@ -254,6 +307,8 @@ type devRunner struct {
 
 	proc     *exec.Cmd
 	procLock *sync.Mutex
+
+	database *localsql.Server // nil without --sql
 }
 
 // ---------- generateMain ----------
@@ -372,7 +427,8 @@ func (r *devRunner) buildAndRun() error {
 // queues for the SDK's in-process store to create before its first queue call.
 // DRIFT_RESPONSE is the function's declared response format, for the local
 // server to write replies in; it is set even when empty, so that nothing
-// inherited stands in for the declaration.
+// inherited stands in for the declaration. With --sql, DRIFT_SQL_URL tells the
+// SDK where its SQL statements go; every other store stays in the process.
 func (r *devRunner) processEnv() []string {
 	envs, _ := readDotEnv(filepath.Join(r.srcDir, ".env"))
 	runEnv := os.Environ()
@@ -380,6 +436,9 @@ func (r *devRunner) processEnv() []string {
 	runEnv = append(runEnv, fmt.Sprintf("PORT=%d", r.port), "DRIFT_RESPONSE="+r.response)
 	if q := atomic_cmd.DeclaredQueuesEnv(); q != "" {
 		runEnv = append(runEnv, q)
+	}
+	if r.database != nil {
+		runEnv = append(runEnv, "DRIFT_SQL_URL="+r.database.URL())
 	}
 	return runEnv
 }
@@ -429,6 +488,10 @@ func (r *devRunner) stopProcess() {
 			_ = r.proc.Process.Kill()
 		}
 		r.proc = nil
+	}
+	// A transaction does not outlive the process that began it.
+	if r.database != nil {
+		r.database.RollbackAll()
 	}
 }
 

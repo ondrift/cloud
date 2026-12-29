@@ -72,7 +72,7 @@ block it can hold.
 |---------|-------------|
 | `drift atomic new [name]` | Add a function to a backend &mdash; a flat file under `atomic/`, not a per-function folder. HTTP or queue trigger. Flags: `-l/--lang`, `-m/--method`, `-q/--queue`, `-a/--auth`, `-b/--backend`. |
 | `drift atomic fetch [path]` | Resolve dependencies for every function found under a path. |
-| `drift atomic run <dir>` | Run a function locally with hot reload. |
+| `drift atomic run <dir>` | Run a function locally with hot reload. `--sql` adds the Driftfile's SQL databases. |
 | `drift atomic list` | List deployed functions. A flow is listed as `flow` where code is listed by its language. |
 | `drift atomic logs <name>` | View a function's logs (`logs purge` clears them). `--since 2h` (or `30m`, `7d`) keeps the lines of that window; it reaches at most the last 1000 lines of each function or worker, and no line older than the log retention. |
 | `drift atomic metrics <name>` | Request count, error rate, average duration. |
@@ -133,6 +133,8 @@ A slice that runs an older platform version cannot run flows. Deploying or testi
 | `drift canvas forget <path>` | Delete the earlier versions of the site. Asks first; `--yes` skips. |
 
 A site is declared in the Driftfile (`canvas { site "/" { dir = "./site" } }`) and uploaded by `drift apply`, served same-origin with your functions. There is no separate deploy command. An apply uploads a site only when its files or its route differ from what the slice holds, and `drift plan` says which.
+
+A `headers "*" { … }` block inside `site` sets headers on every page of it, and `headers "/drafts" { … }` on a part. A site may set three: `Strict-Transport-Security`, `X-Robots-Tag` and `Cache-Control`. A change of headers alone uploads no file.
 
 ### The Driftfile
 

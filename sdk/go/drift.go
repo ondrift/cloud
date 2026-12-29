@@ -792,8 +792,12 @@ func marshalJSON(v any) []byte {
 }
 
 // callBackbone routes backbone requests to the real service (when deployed)
-// or the in-memory store (local dev).
+// or the in-memory store (local dev). DRIFT_SQL_URL, which `drift atomic run
+// --sql` sets, names a local database that takes the SQL calls.
 func callBackbone(method, path string, body any) ([]byte, error) {
+	if url := os.Getenv("DRIFT_SQL_URL"); url != "" && strings.HasPrefix(path, "sql/") {
+		return callBackboneHTTP(url, method, path, body)
+	}
 	if url := os.Getenv("BACKBONE_URL"); url != "" {
 		return callBackboneHTTP(url, method, path, body)
 	}

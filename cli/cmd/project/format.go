@@ -294,6 +294,10 @@ var formatDocs = map[string]formatDoc{
 		"file without one serves no site."},
 	"canvas.site":     {doc: "A static site, labelled with the path it is served at: \"/\" for the root."},
 	"canvas.site.dir": {typ: tString, required: true, doc: "The folder it serves, relative to the Driftfile."},
+	"canvas.site.headers": {doc: "Headers sent with the site's pages, labelled with where: \"*\" for the whole site, or " +
+		"a path in it such as \"/drafts\" and everything beneath it. It takes three, each a string: " +
+		"Strict-Transport-Security (\"max-age=31536000\"), X-Robots-Tag (\"noindex\") and Cache-Control (\"no-store\"). " +
+		"The most specific path that sets a header decides it, and at most 32 paths may be named."},
 
 	"edge": {doc: "What can reach the slice, and what it can reach. An attribute or block left out leaves " +
 		"that part of the slice as it is."},
