@@ -365,6 +365,10 @@ def _call(method, path, body=None):
     """
     global _conn
     base = _get_backbone_url()
+    # `drift atomic run --sql` sets DRIFT_SQL_URL: a local database that takes
+    # the SQL calls.
+    if path.startswith("sql/"):
+        base = os.environ.get("DRIFT_SQL_URL") or base
     if not base:
         return _call_local(method, path, body)
 

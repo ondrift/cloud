@@ -82,6 +82,12 @@ Each is pinned by a test; read it before you change the rule.
   CI installs only the Driftfile schema as the cache, so a test that checks a flow installs the
   copy itself (`withFlowSchema`), and a machine without the cache says so with DRIFT-1024 instead of
   checking against nothing. Copy it over in the same pull request as the platform's change to it.
+- **The local SQL database answers as a slice does.** `drift atomic run --sql` serves the
+  Driftfile's `sql` blocks from `cmd/atomic/localsql`: the slice's `/sql/*` routes, shapes, values
+  and refusals, and its order of schema, migrations and seed. The slice's side is
+  `src/slice/src/backbone/sql.rs` in `cloud/platform`; where the two differ, the docs' SQL page says
+  so. The other local stores are the SDKs' own, and an SDK sends SQL here when `DRIFT_SQL_URL` is
+  set, which the `sql_local_` conformance cases hold in all six.
 - **The route contract major is stated, not enforced.** `ImplementedRouteContract`
   (`common/routecontract.go`) moves with the api's own version when a route is removed or changes
   meaning. Nothing blocks or retries on skew; the CLI says so. `cmd/drift/routes_test.go` holds

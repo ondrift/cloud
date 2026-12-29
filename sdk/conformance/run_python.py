@@ -90,11 +90,31 @@ def queue_cases():
     out["queue_len_after_pop"] = attempt(q.len, same)
 
 
+def sql_cases():
+    """Drive the SQL calls against the database DRIFT_SQL_URL names."""
+    db = drift.backbone.sql("conformance")
+    try:
+        out["sql_local_rows"] = db.query("SELECT 1")
+        db.execute("DELETE FROM t")
+        with db.transaction() as tx:
+            tx.query("SELECT 1")
+        db.begin().rollback()
+        out["sql_local_calls"] = [row["call"] for row in db.query("log")]
+    except Exception as e:  # noqa: BLE001
+        out["sql_local_rows"] = str(e)
+    try:
+        drift.deed.vault.get("conformance")
+        out["sql_local_leaves_deed_refused"] = False
+    except Exception:  # noqa: BLE001
+        out["sql_local_leaves_deed_refused"] = True
+
+
 def main():
     queue_cases()
     if SLICE:
         emit()
         return
+    sql_cases()
 
     # A declared queue, named the way the CLI names it for a local run.
     os.environ["DRIFT_DECLARED_QUEUES"] = "conformance-declared"

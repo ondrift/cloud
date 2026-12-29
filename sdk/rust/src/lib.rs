@@ -631,7 +631,12 @@ fn percent_encode(s: &str) -> String {
 }
 
 fn call(method: &str, path: &str, body: Option<Value>) -> Option<Value> {
-    let base = get_backbone_url();
+    let mut base = get_backbone_url();
+    // `drift atomic run --sql` sets DRIFT_SQL_URL: a local database that takes
+    // the SQL calls.
+    if path.starts_with("sql/") {
+        base = std::env::var("DRIFT_SQL_URL").ok().filter(|u| !u.is_empty()).unwrap_or(base);
+    }
     if base.is_empty() {
         return call_local(method, path, body);
     }

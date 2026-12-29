@@ -72,7 +72,7 @@ block it can hold.
 |---------|-------------|
 | `drift atomic new [name]` | Add a function to a backend &mdash; a flat file under `atomic/`, not a per-function folder. HTTP or queue trigger. Flags: `-l/--lang`, `-m/--method`, `-q/--queue`, `-a/--auth`, `-b/--backend`. |
 | `drift atomic fetch [path]` | Resolve dependencies for every function found under a path. |
-| `drift atomic run <dir>` | Run a function locally with hot reload. |
+| `drift atomic run <dir>` | Run a function locally with hot reload. `--sql` adds the Driftfile's SQL databases. |
 | `drift atomic list` | List deployed functions. A flow is listed as `flow` where code is listed by its language. |
 | `drift atomic logs <name>` | View a function's logs (`logs purge` clears them). `--since 2h` (or `30m`, `7d`) keeps the lines of that window; it reaches at most the last 1000 lines of each function or worker, and no line older than the log retention. |
 | `drift atomic metrics <name>` | Request count, error rate, average duration. |

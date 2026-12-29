@@ -78,12 +78,33 @@ async function queueCases() {
   out.queue_len_after_pop = await attempt(() => q.len(), length);
 }
 
+// sqlCases drives the SQL calls against the database DRIFT_SQL_URL names.
+async function sqlCases() {
+  const db = drift.backbone.sql("conformance");
+  try {
+    out.sql_local_rows = await db.query("SELECT 1");
+    await db.execute("DELETE FROM t");
+    await db.transaction((tx) => tx.query("SELECT 1"));
+    await (await db.begin()).rollback();
+    out.sql_local_calls = (await db.query("log")).map((row) => row.call);
+  } catch (e) {
+    out.sql_local_rows = String(e.message);
+  }
+  try {
+    await drift.deed.vault.get("conformance");
+    out.sql_local_leaves_deed_refused = false;
+  } catch {
+    out.sql_local_leaves_deed_refused = true;
+  }
+}
+
 async function main() {
   await queueCases();
   if (SLICE) {
     emit();
     return;
   }
+  await sqlCases();
 
   // A declared queue, named the way the CLI names it for a local run.
   process.env.DRIFT_DECLARED_QUEUES = "conformance-declared";

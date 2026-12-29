@@ -14,8 +14,30 @@ import (
 	"strings"
 
 	atomic_cmd "github.com/ondrift/cloud/cli/cmd/atomic/cmd/deploy"
+	"github.com/ondrift/cloud/cli/cmd/atomic/localsql"
 	"github.com/ondrift/cloud/cli/common"
 )
+
+// declaredDatabases are the Driftfile's `sql` blocks, their files as paths on
+// this computer.
+func declaredDatabases(m *Manifest) []localsql.Database {
+	resolve := func(p string) string {
+		if p == "" {
+			return ""
+		}
+		return m.ResolvePath(p)
+	}
+	var out []localsql.Database
+	for _, e := range m.Slice().Entries("name", "backbone", "sql") {
+		out = append(out, localsql.Database{
+			Name:       e.Str("name"),
+			Schema:     resolve(e.Str("schema")),
+			Migrations: resolve(e.Str("migrations")),
+			Seed:       resolve(e.Str("seed")),
+		})
+	}
+	return out
+}
 
 // The two lists Atomic's work is declared in, under `atomic`.
 //
@@ -248,6 +270,8 @@ func FunctionSpecsInDir(dir string) ([]atomic_cmd.FunctionSpec, error) {
 	// has pushed to reads empty there as it does on a slice. See queues.go in
 	// the deploy package.
 	atomic_cmd.SetDeclaredQueues(DeclaredQueues(m))
+	// And the declared SQL databases, for `drift atomic run --sql`.
+	localsql.Declare(declaredDatabases(m))
 
 	want, err := filepath.Abs(dir)
 	if err != nil {
