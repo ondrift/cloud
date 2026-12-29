@@ -128,6 +128,8 @@ A slice that runs an older platform version cannot run flows. Deploying or testi
 
 A site is declared in the Driftfile (`canvas { site "/" { dir = "./site" } }`) and uploaded by `drift apply`, served same-origin with your functions. There is no separate deploy command. An apply uploads a site only when its files or its route differ from what the slice holds, and `drift plan` says which.
 
+A `headers "*" { … }` block inside `site` sets headers on every page of it, and `headers "/drafts" { … }` on a part. A site may set three: `Strict-Transport-Security`, `X-Robots-Tag` and `Cache-Control`. A change of headers alone uploads no file.
+
 ### The Driftfile
 
 | Command | Description |
