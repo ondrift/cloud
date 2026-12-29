@@ -300,9 +300,13 @@ var formatDocs = map[string]formatDoc{
 		"The most specific path that sets a header decides it, and at most 32 paths may be named."},
 
 	"edge": {doc: "What can reach the slice, and what it can reach. An attribute or block left out leaves " +
-		"that part of the slice as it is."},
+		"that part of the slice as it is, except rate_limit_per_address."},
 	"edge.rate_limit": {typ: tString, doc: `Requests across the slice per window, "100/s", "6000/min". The ` +
 		`same limit as limits.requests_per_minute: write it in one place.`},
+	"edge.rate_limit_per_address": {typ: tString, doc: `Requests one visitor's address may make per window, ` +
+		`"30/min", "2/s", at most "60000/min". People behind one address, such as an office, share it. A request ` +
+		`over it is answered 429 and takes nothing from the slice's own rate. Left out, there is no such limit, ` +
+		`and one the slice has is removed.`},
 	"edge.links": {typ: tList, doc: "Your other slices this one may call and front. When written, it is the " +
 		"whole list."},
 	"edge.allow": {typ: tList, doc: "Inbound CIDRs. When it names any, only those addresses reach the slice; " +

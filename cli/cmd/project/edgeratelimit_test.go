@@ -22,7 +22,7 @@ func TestRateLimitRPM(t *testing.T) {
 		{"120/h", 2},
 		{"7200/h", 120},
 	} {
-		got, err := rateLimitRPM(c.in)
+		got, err := rateLimitRPM("edge.rate_limit", c.in)
 		if err != nil || got != c.want {
 			t.Errorf("rateLimitRPM(%v) = %d, %v; want %d", c.in, got, err, c.want)
 		}
@@ -41,7 +41,7 @@ func TestRateLimitRPM(t *testing.T) {
 		{600, []string{"600 is not a rate"}},
 		{"99999999999999999999/s", []string{"is too large"}},
 	} {
-		_, err := rateLimitRPM(c.in)
+		_, err := rateLimitRPM("edge.rate_limit", c.in)
 		if err == nil {
 			t.Errorf("rateLimitRPM(%v) was accepted", c.in)
 			continue

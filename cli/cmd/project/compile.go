@@ -1156,11 +1156,23 @@ func (c *compiler) compileEdge(edges []dfEdge) {
 	// shape like every other limit, and compileLimits refuses both at once.
 	if present(e.RateLimit) {
 		if v, ok := c.ev.str(e.RateLimit, "edge.rate_limit"); ok {
-			rpm, err := rateLimitRPM(v)
+			rpm, err := rateLimitRPM("edge.rate_limit", v)
 			if err != nil {
 				c.ev.errorf(e.RateLimit.Range(), "Not a rate", "%v.", err)
 			} else {
 				c.out.Shape.Atomic.MaxNumberOfRequestsPerMinute = rpm
+			}
+		}
+	}
+	if present(e.PerAddress) {
+		const attr = "edge.rate_limit_per_address"
+		if v, ok := c.ev.str(e.PerAddress, attr); ok {
+			rpm, err := addressRPM(attr, v)
+			if err != nil {
+				c.ev.errorf(e.PerAddress.Range(), "Not a rate", "%v.", err)
+			} else {
+				out["rate_limit_per_address"] = rpm
+				c.at("/edge/rate_limit_per_address", e.PerAddress.Range(), attr)
 			}
 		}
 	}

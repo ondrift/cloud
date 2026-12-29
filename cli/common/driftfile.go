@@ -242,7 +242,10 @@ func driftfileVersionOf(raw []byte) string {
 //
 // 3.2.0 adds `headers` on a site, which the compiler writes from the `headers`
 // blocks of a `site` block.
-const ImplementedDriftfileFormat = "3.2.0"
+//
+// 3.3.0 adds edge.rate_limit_per_address, which the compiler writes from the
+// attribute of that name in the `edge` block, in requests per minute.
+const ImplementedDriftfileFormat = "3.3.0"
 
 // DriftfileFormatHeader carries ImplementedDriftfileFormat on every
 // authenticated request.
