@@ -239,7 +239,10 @@ func driftfileVersionOf(raw []byte) string {
 // 3.1.0 adds `flow` on a function, which the compiler writes from the `flow`
 // attribute of a `function` block: the path of a flow file that serves the function
 // in place of a handler.
-const ImplementedDriftfileFormat = "3.1.0"
+//
+// 3.2.0 adds `headers` on a site, which the compiler writes from the `headers`
+// blocks of a `site` block.
+const ImplementedDriftfileFormat = "3.2.0"
 
 // DriftfileFormatHeader carries ImplementedDriftfileFormat on every
 // authenticated request.
