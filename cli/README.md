@@ -75,7 +75,7 @@ block it can hold.
 | `drift atomic run <dir>` | Run a function locally with hot reload. `--sql` adds the Driftfile's SQL databases. |
 | `drift atomic list` | List deployed functions. A flow is listed as `flow` where code is listed by its language. |
 | `drift atomic logs <name>` | View a function's logs (`logs purge` clears them). `--since 2h` (or `30m`, `7d`) keeps the lines of that window; it reaches at most the last 1000 lines of each function or worker, and no line older than the log retention. |
-| `drift atomic metrics <name>` | Request count, error rate, average duration. |
+| `drift atomic metrics <name>` | Request count, error rate, average duration: totals since the slice last started, or with `--period 1h\|24h\|7d` those of that period. |
 | `drift atomic redeploy\|rollback\|history <name>` | Manage deployed versions. |
 | `drift atomic trigger\|alert\|egress\|auth <name>` | Configure triggers, alerts, outbound egress, and API-key auth. Egress is declared in the Driftfile's `edge.egress` block: no egress block leaves the slice open (the default), a block that names hosts without a mode is an allowlist of them, and a bare host admits every port on it. |
 | `drift atomic trigger list\|run <name>` | `list` shows each schedule's last run (when, whether it worked, why not) and next run, in UTC; the last run is kept until the slice restarts. `run` starts a schedule now and returns once it has started. |
