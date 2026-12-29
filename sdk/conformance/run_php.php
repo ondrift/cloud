@@ -90,6 +90,24 @@ if ($slice !== '') {
 }
 
 // A declared queue, named the way the CLI names it for a local run.
+// The SQL calls, against the database DRIFT_SQL_URL names.
+try {
+    $db = \Drift\Backbone\sql('conformance');
+    $out['sql_local_rows'] = $db->query('SELECT 1');
+    $db->execute('DELETE FROM t');
+    $db->transaction(fn($tx) => $tx->query('SELECT 1'));
+    $db->begin()->rollback();
+    $out['sql_local_calls'] = array_column($db->query('log'), 'call');
+} catch (\Throwable $e) {
+    $out['sql_local_rows'] = $e->getMessage();
+}
+try {
+    \Drift\Deed\Vault::get('conformance');
+    $out['sql_local_leaves_deed_refused'] = false;
+} catch (\Throwable $e) {
+    $out['sql_local_leaves_deed_refused'] = true;
+}
+
 putenv('DRIFT_DECLARED_QUEUES=conformance-declared');
 $out['declared_queue_pop_empty'] = attempt(fn() => \Drift\Backbone\queue('conformance-declared')->pop(), $same);
 

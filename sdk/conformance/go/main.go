@@ -49,6 +49,7 @@ func main() {
 	_ = os.Setenv("BACKBONE_URL", "")
 
 	queueCases(out)
+	sqlCases(out)
 
 	// A declared queue, named the way the CLI names it for a local run.
 	_ = os.Setenv("DRIFT_DECLARED_QUEUES", "conformance-declared")
@@ -345,6 +346,37 @@ func fail(out map[string]any, format string, args ...any) {
 	out["error"] = fmt.Sprintf(format, args...)
 	emit(out)
 	os.Exit(0) // check.py turns the reported error into the failure
+}
+
+// sqlCases drives the SQL calls against the database DRIFT_SQL_URL names.
+func sqlCases(out map[string]any) {
+	db := drift.Backbone.SQL("conformance")
+	rows, err := db.Query("SELECT 1")
+	if err != nil {
+		out["sql_local_rows"] = err.Error()
+		return
+	}
+	out["sql_local_rows"] = rows
+	_, _ = db.Execute("DELETE FROM t")
+	if tx, err := db.Begin(); err == nil {
+		_, _ = tx.Query("SELECT 1")
+		_ = tx.Commit()
+	}
+	if tx, err := db.Begin(); err == nil {
+		_ = tx.Rollback()
+	}
+	log, err := db.Query("log")
+	calls := []any{}
+	for _, row := range log {
+		calls = append(calls, row["call"])
+	}
+	if err != nil {
+		out["sql_local_calls"] = err.Error()
+	} else {
+		out["sql_local_calls"] = calls
+	}
+	_, err = drift.Deed.Vault.Get("conformance")
+	out["sql_local_leaves_deed_refused"] = err != nil
 }
 
 func emit(out map[string]any) {

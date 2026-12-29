@@ -35,6 +35,28 @@ fn main() {
         return fail(&mut out, &e);
     }
 
+    // The SQL calls, against the database DRIFT_SQL_URL names.
+    let db = backbone::sql("conformance");
+    out.insert("sql_local_rows".into(), json!(db.query("SELECT 1", &[])));
+    db.execute("DELETE FROM t", &[]);
+    if let Some(tx) = db.begin() {
+        tx.query("SELECT 1", &[]);
+        tx.commit();
+    }
+    if let Some(tx) = db.begin() {
+        tx.rollback();
+    }
+    let calls: Vec<Value> = db
+        .query("log", &[])
+        .into_iter()
+        .map(|row| row.get("call").cloned().unwrap_or(Value::Null))
+        .collect();
+    out.insert("sql_local_calls".into(), json!(calls));
+    out.insert(
+        "sql_local_leaves_deed_refused".into(),
+        json!(drift_sdk::deed::vault::get("conformance").is_err()),
+    );
+
     // A declared queue, named the way the CLI names it for a local run.
     std::env::set_var("DRIFT_DECLARED_QUEUES", "conformance-declared");
     let declared = match backbone::queue("conformance-declared").try_pop() {

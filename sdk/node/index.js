@@ -301,18 +301,32 @@ function _checkLimits(method, path, limits) {
   }
 }
 
+// `drift atomic run --sql` sets DRIFT_SQL_URL: a local database that takes the
+// SQL calls.
+let _sqlRequestOpts = null;
+
+function _sqlTransport(rawUrl) {
+  if (_sqlRequestOpts === null) {
+    const u = new URL(rawUrl);
+    const http = require("http");
+    _sqlRequestOpts = { host: u.hostname, port: u.port || 80, agent: new http.Agent({ keepAlive: true }) };
+  }
+  return _sqlRequestOpts;
+}
+
 // `limits` is an optional { timeoutMs, signal }. Either one ends the wait, and
 // closes the connection the call held, so it does not stay taken. The time
-// limit covers the wait for a free connection too.
-function _backboneRequest(method, path, body, contentType, extraHeaders, limits) {
+// limit covers the wait for a free connection too. `target` is where to send
+// the call when that is not Backbone.
+function _backboneRequest(method, path, body, contentType, extraHeaders, limits, target) {
   const http = require("http");
-  if (_backboneRequestOpts === null) _initBackboneTransport(_getBackboneUrl());
+  if (!target && _backboneRequestOpts === null) _initBackboneTransport(_getBackboneUrl());
   const { timeoutMs, signal } = limits || {};
 
   return new Promise((resolve, reject) => {
     const headers = Object.assign({}, extraHeaders);
     if (body) headers["Content-Type"] = contentType || "application/json";
-    const opts = Object.assign({}, _backboneRequestOpts, {
+    const opts = Object.assign({}, target || _backboneRequestOpts, {
       method,
       path: "/" + path,
       headers,
@@ -358,11 +372,12 @@ function _backboneRequest(method, path, body, contentType, extraHeaders, limits)
 
 async function _call(method, path, body, limits) {
   _checkLimits(method, path, limits);
-  const base = _getBackboneUrl();
-  if (!base) return _callLocal(method, path, body);
+  const sqlUrl = path.startsWith("sql/") ? process.env.DRIFT_SQL_URL : "";
+  if (!sqlUrl && !_getBackboneUrl()) return _callLocal(method, path, body);
 
   const payload = body !== undefined && body !== null ? JSON.stringify(body) : null;
-  const { status, body: respBody } = await _backboneRequest(method, path, payload, undefined, undefined, limits);
+  const target = sqlUrl ? _sqlTransport(sqlUrl) : undefined;
+  const { status, body: respBody } = await _backboneRequest(method, path, payload, undefined, undefined, limits, target);
   // A non-2xx response body is an ERROR, not data — matches Go's
   // callBackboneHTTP and Deed's _callChecked below. Without this, a
   // 404/409/etc body (e.g. Secret.get on an undeclared name, a lock

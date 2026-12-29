@@ -27,6 +27,16 @@ func resetLocalStore(t *testing.T) {
 	localBackbone.nextID = 0
 }
 
+// A local run that names no database in DRIFT_SQL_URL has none, and says so.
+func TestSQLWithoutADatabaseIsRefused(t *testing.T) {
+	t.Setenv("BACKBONE_URL", "")
+	t.Setenv("DRIFT_SQL_URL", "")
+	_, err := Backbone.SQL("ledger").Query("SELECT 1")
+	if err == nil || !strings.Contains(err.Error(), "needs a running slice") {
+		t.Errorf("got %v", err)
+	}
+}
+
 // A path the local store does not implement must FAIL. Reporting success for a
 // call that stored nothing is the defect every other test here is a special case
 // of: `callDeed` already refuses for exactly this reason, and Backbone did not.
