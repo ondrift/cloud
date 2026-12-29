@@ -110,6 +110,24 @@ type platformPlan struct {
 	// nil when nothing did or the base is not known.
 	Behind      *sliceBehind `json:"behind"`
 	Fingerprint string       `json:"fingerprint"`
+	// Estimate is what the slice would cost an account that pays, nil where the
+	// account pays or the shape has no price. Nothing is asked about it.
+	Estimate *planEstimate `json:"estimate"`
+}
+
+// planEstimate is a month's price at the rates published today.
+type planEstimate struct {
+	MonthlyCents int  `json:"monthly_cents"`
+	FitsFree     bool `json:"fits_free"`
+}
+
+// String is the estimate as a plan prints it.
+func (e planEstimate) String() string {
+	what := "about " + euro(e.MonthlyCents) + " a month"
+	if e.FitsFree {
+		what = "it fits a free slice"
+	}
+	return "nothing now. After the alpha, at today's prices: " + what + ". An estimate, not a promise."
 }
 
 // The kinds of question a plan asks before it is applied.
@@ -380,9 +398,12 @@ func printPlan(out io.Writer, in *planInputs, a *platformPlan) {
 	}
 
 	fmt.Fprintln(out)
-	// Where the platform takes no payment a plan says nothing of a price.
+	// Where the platform takes no payment a plan has no price, and may say what
+	// the slice would cost.
 	if a.Price != "" {
 		fmt.Fprintf(out, "  Price     %s\n", a.Price)
+	} else if a.Estimate != nil {
+		fmt.Fprintf(out, "  Price     %s\n", a.Estimate)
 	}
 	if a.Free != "" {
 		fmt.Fprintf(out, "  Free      %s\n", a.Free)

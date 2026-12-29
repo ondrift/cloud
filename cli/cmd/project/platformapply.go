@@ -215,9 +215,11 @@ func (in *planInputs) buildParts(a *platformPlan, out io.Writer) ([]sentPart, er
 	return parts, nil
 }
 
-// samePlan reports whether two plans say the same, whatever their fingerprints.
+// samePlan reports whether two plans say the same, whatever their fingerprints
+// and estimates.
 func samePlan(a, b platformPlan) bool {
 	a.Fingerprint, b.Fingerprint = "", ""
+	a.Estimate, b.Estimate = nil, nil
 	return reflect.DeepEqual(a, b)
 }
 

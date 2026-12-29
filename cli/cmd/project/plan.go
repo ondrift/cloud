@@ -55,7 +55,9 @@ func GetPlanCmd() *cobra.Command {
 		Short: "Show what applying the Driftfile would change on its slice, and what it would cost",
 		Long: `Compare the Driftfile with the live slice and print every difference: what is
 added, changed and removed, the monthly price before and after (quoted by the
-platform), whether the slice restarts, and what data a removal could lose.
+platform), whether the slice restarts, and what data a removal could lose. Where
+nothing is charged, it says what the slice would cost at today's prices instead:
+an estimate, which nothing asks you to agree to.
 
 Nothing is changed.
 
