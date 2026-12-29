@@ -555,8 +555,12 @@ function _backbone_http(string $method, string $path, ?string $body, string $con
 class BackboneError extends \RuntimeException {}
 
 function _call(string $method, string $path, $body = null) {
-    if (_get_backbone_url() === '') return _call_local($method, $path, $body);
-    [$status, $result] = _backbone_http($method, $path, $body !== null ? json_encode($body) : null, 'application/json');
+    // `drift atomic run --sql` sets DRIFT_SQL_URL: a local database that takes
+    // the SQL calls.
+    $base = str_starts_with($path, 'sql/') ? (getenv('DRIFT_SQL_URL') ?: '') : '';
+    if ($base === '') $base = _get_backbone_url();
+    if ($base === '') return _call_local($method, $path, $body);
+    [$status, $result] = _backbone_http($method, $path, $body !== null ? json_encode($body) : null, 'application/json', [], $base);
 
     // A NON-2XX BODY IS AN ERROR, NOT DATA.
     //
