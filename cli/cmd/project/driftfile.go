@@ -398,14 +398,15 @@ type dfHeaders struct {
 }
 
 type dfEdge struct {
-	Egress    []dfEgress     `hcl:"egress,block"`
-	Domains   []dfDomain     `hcl:"domain,block"`
-	RateLimit hcl.Expression `hcl:"rate_limit,optional"`
-	SiteAuth  []dfSiteAuth   `hcl:"site_auth,block"`
-	Links     hcl.Expression `hcl:"links,optional"`
-	Allow     hcl.Expression `hcl:"allow,optional"`
-	Hosts     hcl.Expression `hcl:"hosts,optional"`
-	DefRange  hcl.Range      `hcl:",def_range"`
+	Egress     []dfEgress     `hcl:"egress,block"`
+	Domains    []dfDomain     `hcl:"domain,block"`
+	RateLimit  hcl.Expression `hcl:"rate_limit,optional"`
+	PerAddress hcl.Expression `hcl:"rate_limit_per_address,optional"`
+	SiteAuth   []dfSiteAuth   `hcl:"site_auth,block"`
+	Links      hcl.Expression `hcl:"links,optional"`
+	Allow      hcl.Expression `hcl:"allow,optional"`
+	Hosts      hcl.Expression `hcl:"hosts,optional"`
+	DefRange   hcl.Range      `hcl:",def_range"`
 }
 
 type dfEgress struct {

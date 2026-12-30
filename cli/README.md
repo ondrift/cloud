@@ -136,6 +136,8 @@ A site is declared in the Driftfile (`canvas { site "/" { dir = "./site" } }`) a
 
 A `headers "*" { … }` block inside `site` sets headers on every page of it, and `headers "/drafts" { … }` on a part. A site may set three: `Strict-Transport-Security`, `X-Robots-Tag` and `Cache-Control`. A change of headers alone uploads no file.
 
+`rate_limit_per_address = "30/min"` inside `edge` limits the requests of one visitor's address, beside the slice's own `rate_limit`, so that one busy visitor does not use up what all share. People behind one address share it. Taking the line out removes the limit.
+
 ### The Driftfile
 
 | Command | Description |
