@@ -173,6 +173,15 @@ func main() {
 	// A loopback peer that echoes the path it was asked for and the identity
 	// header it received, null when the header is absent.
 	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if statement, ok := strings.CutPrefix(r.URL.Path, "/sql/"); ok {
+			if statement == "begin" {
+				_ = json.NewEncoder(w).Encode(map[string]any{"tx": "t1"})
+				return
+			}
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": "conformance refuses " + statement})
+			return
+		}
 		var slice any
 		if v := r.Header.Values("X-Drift-Slice"); len(v) > 0 {
 			slice = strings.Join(v, ",")
@@ -203,6 +212,25 @@ func main() {
 		out["slice_identity_kept"] = e["slice"]
 	}
 	_ = os.Unsetenv("DRIFT_SLICE")
+
+	// ── Refused SQL ─────────────────────────────────────────────────────────
+	// The peer is the database from here on.
+	_ = os.Setenv("BACKBONE_URL", peer.URL)
+	_ = os.Setenv("DRIFT_SQL_URL", peer.URL)
+	says := func(err error, statement string) bool {
+		return err != nil && strings.Contains(err.Error(), "HTTP 400") &&
+			strings.Contains(err.Error(), "conformance refuses "+statement)
+	}
+	db := drift.Backbone.SQL("conformance")
+	_, err := db.Query("SELECT 1")
+	out["sql_refused_query"] = says(err, "query")
+	_, err = db.Execute("DELETE FROM t")
+	out["sql_refused_execute"] = says(err, "execute")
+	if tx, err := db.Begin(); err != nil {
+		fail(out, "SQL Begin: %v", err)
+	} else {
+		out["sql_refused_commit"] = says(tx.Commit(), "commit")
+	}
 
 	if _, err := drift.Edge.Slice("billing").Get("/x"); err != nil {
 		out["edge_slice_not_linked"] = err.Error()

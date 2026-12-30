@@ -235,6 +235,19 @@ def main():
             self.end_headers()
             self.wfile.write(body)
 
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            statement = self.path.removeprefix("/sql/")
+            granted = statement == "begin"
+            body = json.dumps(
+                {"tx": "t1"} if granted else {"error": f"conformance refuses {statement}"}
+            ).encode("utf-8")
+            self.send_response(200 if granted else 400)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
         def log_message(self, fmt, *args):
             pass
 
@@ -265,6 +278,29 @@ def main():
     except Exception as e:  # noqa: BLE001
         fail(f"edge.slice request with a caller identity: {e}")
     os.environ.pop("DRIFT_SLICE", None)
+
+    # -- Refused SQL --------------------------------------------------------
+    # The peer is the database from here on. The SDK reads BACKBONE_URL once, so
+    # what it read is forgotten.
+    url = f"http://127.0.0.1:{peer.server_port}"
+    os.environ["BACKBONE_URL"] = os.environ["DRIFT_SQL_URL"] = url
+    drift._backbone_url = None
+    db = drift.backbone.sql("conformance")
+
+    def says(statement, fn):
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001
+            return "HTTP 400" in str(e) and f"conformance refuses {statement}" in str(e)
+        return False
+
+    out["sql_refused_query"] = says("query", lambda: db.query("SELECT 1"))
+    out["sql_refused_execute"] = says("execute", lambda: db.execute("DELETE FROM t"))
+    try:
+        tx = db.begin()
+    except Exception as e:  # noqa: BLE001
+        fail(f"sql begin: {e}")
+    out["sql_refused_commit"] = says("commit", tx.commit)
     peer.shutdown()
 
     try:

@@ -246,6 +246,12 @@ $router = tempnam(sys_get_temp_dir(), 'drift-peer-') . '.php';
 file_put_contents($router, <<<'ROUTER'
 <?php
 header('Content-Type: application/json');
+if (str_starts_with($_SERVER['REQUEST_URI'], '/sql/')) {
+    $statement = substr($_SERVER['REQUEST_URI'], strlen('/sql/'));
+    if ($statement !== 'begin') http_response_code(400);
+    echo json_encode($statement === 'begin' ? ['tx' => 't1'] : ['error' => "conformance refuses $statement"]);
+    return true;
+}
 echo json_encode([
     'path' => parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH),
     'slice' => $_SERVER['HTTP_X_DRIFT_SLICE'] ?? null,
@@ -290,6 +296,31 @@ try {
     fail_with('Edge\slice request with a caller identity: ' . $e->getMessage());
 }
 putenv('DRIFT_SLICE');
+
+// -- Refused SQL -------------------------------------------------------------
+// The peer is the database from here on. The SDK reads BACKBONE_URL once, so
+// what it read is forgotten.
+putenv("BACKBONE_URL=http://127.0.0.1:$port");
+putenv("DRIFT_SQL_URL=http://127.0.0.1:$port");
+$GLOBALS['_backbone_url'] = null;
+$db = \Drift\Backbone\sql('conformance');
+$says = static function (string $statement, callable $fn): bool {
+    try {
+        $fn();
+    } catch (\Throwable $e) {
+        return str_contains($e->getMessage(), 'HTTP 400')
+            && str_contains($e->getMessage(), "conformance refuses $statement");
+    }
+    return false;
+};
+$out['sql_refused_query'] = $says('query', fn() => $db->query('SELECT 1'));
+$out['sql_refused_execute'] = $says('execute', fn() => $db->execute('DELETE FROM t'));
+try {
+    $tx = $db->begin();
+} catch (\Throwable $e) {
+    fail_with('sql begin: ' . $e->getMessage());
+}
+$out['sql_refused_commit'] = $says('commit', fn() => $tx->commit());
 proc_terminate($peer);
 proc_close($peer);
 @unlink($router);

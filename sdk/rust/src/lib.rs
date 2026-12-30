@@ -631,12 +631,7 @@ fn percent_encode(s: &str) -> String {
 }
 
 fn call(method: &str, path: &str, body: Option<Value>) -> Option<Value> {
-    let mut base = get_backbone_url();
-    // `drift atomic run --sql` sets DRIFT_SQL_URL: a local database that takes
-    // the SQL calls.
-    if path.starts_with("sql/") {
-        base = std::env::var("DRIFT_SQL_URL").ok().filter(|u| !u.is_empty()).unwrap_or(base);
-    }
+    let base = get_backbone_url();
     if base.is_empty() {
         return call_local(method, path, body);
     }
@@ -686,15 +681,42 @@ fn call_at(base: &str, method: &str, path: &str, body: Option<Value>) -> Option<
     }
 }
 
-// The queue's transport, which keeps what `call` drops: whether the slice
-// refused. Ok(None) is a 204 or an empty body, Ok(Some) a 2xx body, and Err a
-// refusal or a call that never arrived. Local dev answers from `local_queue`,
-// which answers as a slice does, refusals included.
+// The queue's transport. Local dev answers from `local_queue`, which answers as
+// a slice does, refusals included.
 fn queue_call(method: &str, path: &str, body: Option<Value>) -> Result<Option<Value>, String> {
     let base = get_backbone_url();
     if base.is_empty() {
         return local_queue(method, path, body);
     }
+    checked_call(&base, method, path, body)
+}
+
+// SQL's transport. `drift atomic run --sql` sets DRIFT_SQL_URL: a local database
+// that takes the SQL calls. Without it local dev has none, see `local_sql`.
+fn sql_call(path: &str, body: Value) -> Result<Option<Value>, String> {
+    let base = std::env::var("DRIFT_SQL_URL")
+        .ok()
+        .filter(|u| !u.is_empty())
+        .unwrap_or_else(get_backbone_url);
+    if base.is_empty() {
+        return local_sql(path);
+    }
+    checked_call(&base, "POST", path, Some(body))
+}
+
+// SQL without a database: a statement finds and changes nothing, and `begin` is
+// an error, as there is no transaction to hand out.
+fn local_sql(path: &str) -> Result<Option<Value>, String> {
+    if path == "sql/begin" {
+        return Err("drift: backbone sql/begin: a transaction needs a running slice; set BACKBONE_URL to one".to_string());
+    }
+    Ok(None)
+}
+
+// A call that keeps what `call` drops: whether the slice refused. Ok(None) is a
+// 204 or an empty body, Ok(Some) a 2xx body, and Err a refusal, in the slice's
+// words, or a call that never arrived or whose reply was cut off.
+fn checked_call(base: &str, method: &str, path: &str, body: Option<Value>) -> Result<Option<Value>, String> {
     let url = format!("{}/{}", base, path);
     let result = match body {
         Some(b) => ureq::request(method, &url)
@@ -708,7 +730,9 @@ fn queue_call(method: &str, path: &str, body: Option<Value>) -> Result<Option<Va
             if resp.status() == 204 {
                 return Ok(None);
             }
-            let text = resp.into_string().unwrap_or_default();
+            let text = resp
+                .into_string()
+                .map_err(|e| format!("drift: backbone {base_path}: {e}"))?;
             if text.is_empty() {
                 return Ok(None);
             }
@@ -1860,42 +1884,51 @@ pub mod backbone {
             .collect()
     }
 
+    /// Every call answers `Err` when the slice refuses it, with the slice's
+    /// words, and when it never reaches the slice.
     impl SqlDb {
-        pub fn query(&self, sql: &str, args: &[Value]) -> Vec<serde_json::Map<String, Value>> {
+        /// The rows the statement answers, none when nothing matches.
+        pub fn query(&self, sql: &str, args: &[Value]) -> Result<Vec<serde_json::Map<String, Value>>, String> {
             let body = serde_json::json!({"db": self.name, "sql": sql, "args": args});
-            sql_rows(call("POST", "sql/query", Some(body)))
+            sql_call("sql/query", body).map(sql_rows)
         }
 
-        pub fn execute(&self, sql: &str, args: &[Value]) -> SqlExecResult {
+        pub fn execute(&self, sql: &str, args: &[Value]) -> Result<SqlExecResult, String> {
             let body = serde_json::json!({"db": self.name, "sql": sql, "args": args});
-            sql_exec_from_value(call("POST", "sql/execute", Some(body)))
+            sql_call("sql/execute", body).map(sql_exec_from_value)
         }
 
-        pub fn begin(&self) -> Option<SqlTx> {
-            let body = serde_json::json!({"db": self.name});
-            let raw = call("POST", "sql/begin", Some(body))?;
-            let token = raw.get("tx")?.as_str()?.to_string();
-            Some(SqlTx { db: self.name.clone(), token })
+        pub fn begin(&self) -> Result<SqlTx, String> {
+            let reply = sql_call("sql/begin", serde_json::json!({"db": self.name}))?;
+            let token = reply
+                .as_ref()
+                .and_then(|r| r.get("tx"))
+                .and_then(Value::as_str)
+                .ok_or_else(|| "drift: backbone sql/begin: the reply names no transaction".to_string())?;
+            Ok(SqlTx { db: self.name.clone(), token: token.to_string() })
         }
     }
 
+    /// Every call answers `Err` as it does on the database.
     impl SqlTx {
-        pub fn query(&self, sql: &str, args: &[Value]) -> Vec<serde_json::Map<String, Value>> {
+        pub fn query(&self, sql: &str, args: &[Value]) -> Result<Vec<serde_json::Map<String, Value>>, String> {
             let body = serde_json::json!({"db": self.db, "sql": sql, "args": args, "tx": self.token});
-            sql_rows(call("POST", "sql/query", Some(body)))
+            sql_call("sql/query", body).map(sql_rows)
         }
 
-        pub fn execute(&self, sql: &str, args: &[Value]) -> SqlExecResult {
+        pub fn execute(&self, sql: &str, args: &[Value]) -> Result<SqlExecResult, String> {
             let body = serde_json::json!({"db": self.db, "sql": sql, "args": args, "tx": self.token});
-            sql_exec_from_value(call("POST", "sql/execute", Some(body)))
+            sql_call("sql/execute", body).map(sql_exec_from_value)
         }
 
-        pub fn commit(&self) {
-            let _ = call("POST", "sql/commit", Some(serde_json::json!({"tx": self.token})));
+        /// `Err` means the writes are not known to be kept.
+        pub fn commit(&self) -> Result<(), String> {
+            sql_call("sql/commit", serde_json::json!({"tx": self.token})).map(drop)
         }
 
-        pub fn rollback(&self) {
-            let _ = call("POST", "sql/rollback", Some(serde_json::json!({"tx": self.token})));
+        /// A transaction that is already gone is rolled back, so it is `Ok`.
+        pub fn rollback(&self) -> Result<(), String> {
+            sql_call("sql/rollback", serde_json::json!({"tx": self.token})).map(drop)
         }
     }
 }

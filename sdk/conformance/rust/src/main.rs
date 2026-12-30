@@ -9,7 +9,7 @@
 use drift_sdk::{backbone, edge};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 
 fn main() {
@@ -37,17 +37,20 @@ fn main() {
 
     // The SQL calls, against the database DRIFT_SQL_URL names.
     let db = backbone::sql("conformance");
-    out.insert("sql_local_rows".into(), json!(db.query("SELECT 1", &[])));
-    db.execute("DELETE FROM t", &[]);
-    if let Some(tx) = db.begin() {
-        tx.query("SELECT 1", &[]);
-        tx.commit();
-    }
-    if let Some(tx) = db.begin() {
-        tx.rollback();
-    }
-    let calls: Vec<Value> = db
-        .query("log", &[])
+    let mut statements = || -> Result<Vec<Map<String, Value>>, String> {
+        out.insert("sql_local_rows".into(), json!(db.query("SELECT 1", &[])?));
+        db.execute("DELETE FROM t", &[])?;
+        let tx = db.begin()?;
+        tx.query("SELECT 1", &[])?;
+        tx.commit()?;
+        db.begin()?.rollback()?;
+        db.query("log", &[])
+    };
+    let log = match statements() {
+        Ok(rows) => rows,
+        Err(e) => return fail(&mut out, &format!("sql against the local database: {e}")),
+    };
+    let calls: Vec<Value> = log
         .into_iter()
         .map(|row| row.get("call").cloned().unwrap_or(Value::Null))
         .collect();
@@ -191,6 +194,19 @@ fn main() {
     out.insert("slice_identity_kept".into(), e.get("slice").cloned().unwrap_or(Value::Null));
     std::env::remove_var("DRIFT_SLICE");
 
+    // ── Refused SQL ─────────────────────────────────────────────────────────
+    // The peer is the database from here on.
+    let url = format!("http://127.0.0.1:{port}");
+    std::env::set_var("BACKBONE_URL", &url);
+    std::env::set_var("DRIFT_SQL_URL", &url);
+    let db = backbone::sql("conformance");
+    out.insert("sql_refused_query".into(), json!(says(db.query("SELECT 1", &[]), "query")));
+    out.insert("sql_refused_execute".into(), json!(says(db.execute("DELETE FROM t", &[]), "execute")));
+    match db.begin() {
+        Ok(tx) => out.insert("sql_refused_commit".into(), json!(says(tx.commit(), "commit"))),
+        Err(e) => return fail(&mut out, &format!("sql begin: {e}")),
+    };
+
     // `request` has no error channel: a missing link answers (0, message)
     // before any network I/O, and the message is what the shared case compares.
     let (_, msg) = edge::slice("billing").get("/x");
@@ -247,8 +263,16 @@ fn queue_cases(out: &mut Map<String, Value>) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether the call raised the status and the words the peer refused it with.
+fn says<T>(result: Result<T, String>, statement: &str) -> bool {
+    result
+        .err()
+        .is_some_and(|e| e.contains("HTTP 400") && e.contains(&format!("conformance refuses {statement}")))
+}
+
 /// Start a loopback peer that echoes the path it was asked for and the identity
-/// header it received, null when the header is absent. Returns its port.
+/// header it received, null when the header is absent. As a database it grants a
+/// begin and refuses every other statement call. Returns its port.
 fn start_peer() -> std::io::Result<u16> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let port = listener.local_addr()?.port();
@@ -264,6 +288,7 @@ fn start_peer() -> std::io::Result<u16> {
             let target = request_line.split(' ').nth(1).unwrap_or("");
             let path = target.split('?').next().unwrap_or("").to_string();
             let mut slices: Vec<String> = Vec::new();
+            let mut length = 0usize;
             loop {
                 let mut line = String::new();
                 if reader.read_line(&mut line).is_err() || line.trim().is_empty() {
@@ -273,13 +298,22 @@ fn start_peer() -> std::io::Result<u16> {
                     if k.trim().eq_ignore_ascii_case("x-drift-slice") {
                         slices.push(v.trim().to_string());
                     }
+                    if k.trim().eq_ignore_ascii_case("content-length") {
+                        length = v.trim().parse().unwrap_or(0);
+                    }
                 }
             }
+            let _ = reader.read_exact(&mut vec![0u8; length]);
             let slice = if slices.is_empty() { Value::Null } else { json!(slices.join(",")) };
-            let body = json!({"path": path, "slice": slice}).to_string();
+            let (status, body) = match path.strip_prefix("/sql/") {
+                Some("begin") => ("200 OK", json!({"tx": "t1"})),
+                Some(statement) => ("400 Bad Request", json!({"error": format!("conformance refuses {statement}")})),
+                None => ("200 OK", json!({"path": path, "slice": slice})),
+            };
+            let body = body.to_string();
             let _ = write!(
                 stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                 body.len(),
                 body
             );

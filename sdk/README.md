@@ -365,7 +365,7 @@ cache::set("k", v, 60); cache::get("k"); cache::delete("k");
 queue("q").push(m); queue("q").pop();                         // push -> Option<id>; try_push, try_pop, peek, len -> Result; pop/peek give the pushed body
 blob::put("k", &data, Some("image/png")); blob::get("k");
 lock::acquire("r", 30); lock::release("r", &token);
-let db = sql("clinic"); db.query("SELECT …", &args);         // .execute(…), .begin()
+let db = sql("clinic"); db.query("SELECT …", &args);         // .execute(…), .begin(); every SQL call -> Result, a transaction's commit() and rollback() too
 realtime::channel("events").publish(msg);                    // fan-out → WS subscribers at /realtime/events; .presence()
 ```
 
